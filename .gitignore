@@ -1,0 +1,9 @@
+.DS_Store
+__pycache__/
+# Toolchain and the upstream Octopussy clone (its own git repo)
+.tools/
+upstream/
+# Build output
+server/build/
+server/*.elf
+dist/
