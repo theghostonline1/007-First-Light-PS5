@@ -83,6 +83,10 @@ int main(int argc, char **argv) {
     return 1;
   }
 
+  if (!g_cfg.upstream[0] && local_init()) {
+    notify("007 local server: game content missing in %s", g_cfg.content_dir);
+    return 1;
+  }
   for (int attempt = 0;; attempt++) {
     int err = http_listen(g_cfg.bind, g_cfg.port);
     if (!err) break;
@@ -96,7 +100,7 @@ int main(int argc, char **argv) {
     }
     usleep(100 * 1000);
   }
-  LOGI("listening on %s:%d, game requests go to %s", g_cfg.bind, g_cfg.port, g_cfg.upstream);
+  LOGI("listening on %s:%d, game requests go to %s", g_cfg.bind, g_cfg.port, g_cfg.upstream[0] ? g_cfg.upstream : "the local backend");
   claim_generation();
 
   if (g_cfg.patch_enabled) patcher_start();

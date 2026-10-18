@@ -69,6 +69,7 @@ static int apply(const char *k, const char *v) {
   else if (!strcmp(k, "psn_account_id")) COPY(psn_account_id);
   else if (!strcmp(k, "psn_country")) COPY(psn_country);
   else if (!strcmp(k, "upstream")) COPY(upstream);
+  else if (!strcmp(k, "content_dir")) COPY(content_dir);
   else if (!strcmp(k, "upstream_timeout")) return parse_int(k, v, &g_cfg.upstream_timeout, 2, 600);
   else if (!strcmp(k, "lan_access")) {
     if (str_ieq(v, "health")) g_cfg.lan_full = false;
@@ -144,10 +145,7 @@ int config_load(const char *path) {
   if (!g_cfg.patch_domain[0]) snprintf(g_cfg.patch_domain, sizeof(g_cfg.patch_domain), "127.0.0.1:%d", g_cfg.port);
 
   if (parse_upstream()) rc = -1;
-  if (!g_cfg.upstream[0]) {
-    fprintf(stderr, "config: upstream (the Octopussy server, http://<ipv4>:<port>) is required\n");
-    rc = -1;
-  }
+  if (!g_cfg.content_dir[0]) snprintf(g_cfg.content_dir, sizeof(g_cfg.content_dir), "%s/content", g_cfg.data_dir);
   // "http://" + domain replaces the 22-byte "https://auth.hitman.io"; the domain itself replaces
   // the 19-byte default "kconf.ioi-cloud.com" (patcher.c).
   if (strlen(g_cfg.patch_domain) > 15) {

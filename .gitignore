@@ -1,9 +1,15 @@
-.DS_Store
-__pycache__/
-# Toolchain and the upstream Octopussy clone (its own git repo)
-.tools/
 upstream/
-# Build output
+runtime/
+dumps/
+backups/
 server/build/
 server/*.elf
+__pycache__/
+.tools/
 dist/
+save-backup-*/
+.DS_Store
+# drafts for Reddit and other posts never go in the repo
+*REDDIT*
+*reddit*
+*Reddit*

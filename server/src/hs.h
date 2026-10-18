@@ -1,4 +1,4 @@
-// 007 First Light (PS5) online bridge: in-memory game patch + proxy to Octopussy. Shared declarations.
+// 007 First Light (PS5) online bridge: in-memory game patch + the backend (local.c) or a proxy to one. Shared declarations.
 #pragma once
 
 #include <stdbool.h>
@@ -9,7 +9,7 @@
 #include <jansson.h>
 
 #define HS_NAME    "bond-server"
-#define HS_VERSION "0.2.0"
+#define HS_VERSION "0.3.0"
 
 #ifdef __PROSPERO__
 #define HS_DEFAULT_CONFIG "/data/bond-server/config.ini"
@@ -37,7 +37,8 @@ typedef struct {
   char   psn_account_id[24];// fallback account id (decimal); empty: derived from the online id
   char   psn_country[4];    // fallback account country
   // Every game request is forwarded to the Octopussy server there (it owns all game state).
-  char   upstream[256];     // "http://<ipv4>:<port>"
+  char   content_dir[256];  // game content for the local backend (runtime/data); default <data_dir>/content
+  char   upstream[256];     // empty: local backend (local.c), no PC needed     // "http://<ipv4>:<port>"
   char   upstream_host[64]; // parsed from upstream
   int    upstream_port;
   int    upstream_timeout;  // seconds for one upstream exchange
@@ -131,6 +132,12 @@ void proxy_status(char *out, size_t n);
 // requests that come without one (the client only sends Authorization over https/wss, sub_bc13e0 on 1.000).
 bool proxy_session_token(char *out, size_t n);
 void proxy_remember_token(const char *access_token);
+
+// ---------------------------------------------------------------- local.c
+// The whole backend on the console (upstream unset): same routes and rules as the Mac backend.
+int  local_init(void);
+void local_handle(http_req_t *req, http_res_t *res);
+void local_status(char *out, size_t n);
 
 // ---------------------------------------------------------------- app.c
 void app_handle(http_req_t *req, http_res_t *res);

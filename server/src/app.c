@@ -35,7 +35,8 @@ static void h_healthz(http_req_t *req, http_res_t *res) {
   (void)req;
   char patcher[256], upstream[512];
   patcher_status(patcher, sizeof(patcher));
-  proxy_status(upstream, sizeof(upstream));
+  if (g_cfg.upstream[0]) proxy_status(upstream, sizeof(upstream));
+  else local_status(upstream, sizeof(upstream));
   http_res_json(res, 200, json_pack("{s:b, s:s, s:s, s:s, s:s}", "ok", 1, "name", HS_NAME, "version", HS_VERSION,
                                     "upstream", upstream,
                                     "patcher", g_cfg.patch_enabled ? patcher : "disabled in config.ini"));
@@ -52,5 +53,6 @@ void app_handle(http_req_t *req, http_res_t *res) {
     http_res_error(res, 403, "forbidden", "only /healthz is served to the LAN (lan_access = health)");
     return;
   }
-  proxy_forward(req, res);
+  if (g_cfg.upstream[0]) proxy_forward(req, res);
+  else local_handle(req, res);
 }
