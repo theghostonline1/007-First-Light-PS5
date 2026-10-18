@@ -1,6 +1,6 @@
 # 007 First Light PS5 Online
 
-[![Buy Me a Coffee](https://img.shields.io/badge/Buy_Me_a_Coffee-Support_this_project-8466FF?style=for-the-badge&logo=buymeacoffee&logoColor=white)](https://buymeacoffee.com/theghostonline)
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy_Me_a_Coffee-Support_this_project-8466FF?style=for-the-badge&logo=buymeacoffee&logoColor=white)](https://buymeacoffee.com/theghostonline) [![Discord](https://img.shields.io/badge/Discord-%23007--first--light-8466FF?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/zsVvzh3SBm)
 
 007 First Light (`PPSA11386`) online on a jailbroken PS5, with no IOI servers
 involved. A small payload on the console points the game at a backend server
@@ -89,8 +89,7 @@ If it brought your 007 First Light online, you can buy me a coffee.
 <a href="https://buymeacoffee.com/theghostonline"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-violet.png" alt="Buy Me a Coffee" height="50"></a>
 
 Can't donate? A star or a bug report with your firmware and game version helps too.
-New versions go up on Reddit first:
-[u/ripetahitimangoes](https://www.reddit.com/user/ripetahitimangoes/).
+Every release gets posted on Discord, and it's the quickest place to get help: [#007-first-light](https://discord.gg/zsVvzh3SBm).
 
 ## Credits
 
