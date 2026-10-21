@@ -1240,6 +1240,14 @@ static void s_stopsession(ctx_t *x) {
   bool completed = score > 0 || (json_is_integer(mtype) && json_integer_value(mtype) == 2);
   bool already = *mid && mission_completed(u, mid);
   session_rewards(&xp, &intel, completed, already);
+  // The game reads the tier from here (m_missionTier) for the escalation trophies: tier N of a group = its Nth child.
+  int mission_tier = 1;
+  {
+    const char *grp;
+    json_t *ch;
+    size_t idx;
+    if (*mid && escalation_context(mid, &grp, &ch, &idx)) mission_tier = (int)idx + 1;
+  }
   snap_t old = snapshot(u), upd = old;
   json_t *mps = json_array();
   if (*mid) {
@@ -1275,7 +1283,7 @@ static void s_stopsession(ctx_t *x) {
   store_save();
   json_t *rewards = json_pack("{s:I, s:I, s:[]}", "Xp", (json_int_t)xp, "Intel", (json_int_t)intel, "Unlockables");
   json_t *result = json_pack("{s:s, s:s, s:o, s:i, s:o, s:O, s:o, s:{s:o, s:o}, s:b, s:o, s:i, s:I, s:I, s:o, s:o}", "SessionId", sid,
-                             "MissionId", mid, "MissionType", mtype, "MissionTier", 1, "MissionProgressions", mps, "Rewards", rewards,
+                             "MissionId", mid, "MissionType", mtype, "MissionTier", mission_tier, "MissionProgressions", mps, "Rewards", rewards,
                              "TotalRewards", json_deep_copy(rewards), "SessionProgression", "Old", snap_json(old), "New", snap_json(upd),
                              "AnyChallengesCompleted", 0, "CompletionTime", jnum(game_time), "StopReason", completed ? 0 : 1, "Score",
                              (json_int_t)score, "PreviousScore", (json_int_t)prev_score, "ScoreDetails", curd, "ScoreDetailsDiff", diff);
