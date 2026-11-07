@@ -9,7 +9,7 @@
 #include <jansson.h>
 
 #define HS_NAME    "bond-server"
-#define HS_VERSION "0.3.1"
+#define HS_VERSION "0.3.2"
 
 #ifdef __PROSPERO__
 #define HS_DEFAULT_CONFIG "/data/bond-server/config.ini"

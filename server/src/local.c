@@ -2,6 +2,7 @@
 // shapes as the Mac backend (Octopussy ps5-port: internal/knt services + api/handlers), with the
 // players' state in <data_dir>/profiles.json and the game content in <content_dir> (runtime/data).
 #include <ctype.h>
+#include <limits.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -203,6 +204,38 @@ static bool escalation_context(const char *mid, const char **group, json_t **chi
   }
   return false;
 }
+// Content newer than the game build asking for it. The content is game 1.3.0's; PS5 01.018.000
+// reports game 1.1.1 (productVersion "1, 1, 1, 0") and has neither the text nor the art of what
+// 1.3.0 added, so those tiles showed ['ROSE_TIGERBEETLE_NIGHT_NAME'], no images (the game asks the
+// blob store for them, which has none) and broken spawns. They are left out for clients older than
+// the version that added them. A client that never sent its version gets everything.
+#define GAMEVER(a, b, c) ((a) * 1000000 + (b) * 1000 + (c))
+static const struct { const char *tag; int since; } LATER_CONTENT[] = {
+    {"magnolia_jewelbeetle", GAMEVER(1, 3, 0)},  // operation Safe House (Vietnam) and its 9 challenges
+    {"rose_tigerbeetle", GAMEVER(1, 3, 0)},      // the 4 Slovakia race activities and their 6 challenges
+};
+static int parse_gamever(const char *s) {  // "1, 1, 1, 0" or "1.1.1" -> GAMEVER(1, 1, 1); -1 if not a version
+  int a = 0, b = 0, c = 0;
+  if (!s || !isdigit((unsigned char)*s) || sscanf(s, "%d%*[ ,.]%d%*[ ,.]%d", &a, &b, &c) < 2) return -1;
+  if (a < 0 || a > 999 || b < 0 || b > 999 || c < 0 || c > 999) return -1;
+  return GAMEVER(a, b, c);
+}
+static int client_gamever(json_t *u) {
+  int v = parse_gamever(json_string_value(json_object_get(u, "gamever")));
+  return v < 0 ? INT_MAX : v;
+}
+static bool tags_later(json_t *tags, int ver) {
+  size_t i;
+  json_t *t;
+  json_array_foreach(tags, i, t) {
+    for (size_t k = 0; k < sizeof(LATER_CONTENT) / sizeof(LATER_CONTENT[0]); k++)
+      if (ver < LATER_CONTENT[k].since && !strcmp(json_string_value(t) ?: "", LATER_CONTENT[k].tag)) return true;
+  }
+  return false;
+}
+static bool mission_later(json_t *m, int ver) { return tags_later(jpath(m, "Gameplay", "Tags"), ver); }
+static bool challenge_later(json_t *c, int ver) { return tags_later(jpath(c, "KntDefinition", "Tags"), ver); }
+
 static int level_for_xp(long long xp) {
   static const int DEF[] = {3950, 7900, 11850, 15800, 19750, 23700, 27650, 31600, 35550, 39500, 43450, 47400, 51350, 55300, 100000};
   json_t *t = jpath(c_menu, "PlayerLevels", "XpThresholds");
@@ -950,8 +983,28 @@ static void h_resources(ctx_t *x, const char *path) {
 // ---------------------------------------------------------------- services
 
 static void s_menu(ctx_t *x) {
-  json_t *m = json_deep_copy(c_menu);
-  json_object_set_new(m, "MissionProgressions", mission_progressions(x->uid, x->u));
+  json_t *m = json_deep_copy(c_menu), *missions = json_object_get(m, "Missions"), *later = json_object();
+  int ver = client_gamever(x->u);
+  for (size_t i = json_array_size(missions); i-- > 0;) {
+    json_t *ms = json_array_get(missions, i);
+    if (!mission_later(ms, ver)) continue;
+    json_object_set_new(later, jstr(ms, "id"), json_true());
+    json_array_remove(missions, i);
+  }
+  json_t *progs = mission_progressions(x->uid, x->u);
+  if (json_object_size(later)) {
+    size_t i;
+    json_t *list;
+    json_array_foreach(json_object_get(m, "MissionLists"), i, list) {
+      json_t *ids = json_object_get(list, "Missions");
+      for (size_t j = json_array_size(ids); j-- > 0;)
+        if (json_object_get(later, json_string_value(json_array_get(ids, j)) ?: "")) json_array_remove(ids, j);
+    }
+    for (size_t j = json_array_size(progs); j-- > 0;)
+      if (json_object_get(later, jstr(json_array_get(progs, j), "MissionId"))) json_array_remove(progs, j);
+  }
+  json_decref(later);
+  json_object_set_new(m, "MissionProgressions", progs);
   http_res_json(x->res, 200, m);
 }
 static void s_progression(ctx_t *x) {
@@ -1009,10 +1062,12 @@ static void s_challenges(ctx_t *x) {
   recalc_parents(c, n, NULL, NULL);
   chal_sync(c, n);
   const char *q = jstr(x->body, "query");
+  int ver = client_gamever(x->u);
   json_t *out = arr;
   if (*q && !str_ieq(q, "all")) {
     out = json_null();  // Go's nil slice when nothing matches
     for (size_t i = 0; i < n; i++) {
+      if (challenge_later(c[i].o, ver)) continue;
       bool match = false;
       size_t k;
       json_t *tag;
@@ -1031,6 +1086,9 @@ static void s_challenges(ctx_t *x) {
       }
     }
     json_decref(arr);
+  } else {
+    for (size_t i = n; i-- > 0;)
+      if (challenge_later(c[i].o, ver)) json_array_remove(arr, i);  // c[i].o is not used after this
   }
   free(c);
   http_res_json(x->res, 200, out);
@@ -1050,7 +1108,9 @@ static void s_mosaic(ctx_t *x) {
       chal_sync(c, n);
       if (!*mission && u) snprintf(mission, sizeof(mission), "%s", jstr(u, "mission"));
       json_t *mtags = jpath(mission_by_id(mission), "Gameplay", "Tags");
+      int ver = client_gamever(u);
       for (size_t i = 0; i < n; i++) {
+        if (challenge_later(c[i].o, ver)) continue;
         bool hit = false;
         size_t k, l;
         json_t *ct, *mt;
@@ -1456,6 +1516,21 @@ static void s_signup(ctx_t *x) {
 }
 static void s_blobdiff(ctx_t *x) {
   if (!x->body_ok) { http_res_empty(x->res, 400); return; }
+  // The client's game version, sent here before it asks for the menu: decides LATER_CONTENT.
+  int v = parse_gamever(jstr(x->body, "productVersion"));
+  if (v >= 0) {
+    char gv[32];
+    snprintf(gv, sizeof(gv), "%d.%d.%d", v / 1000000, v / 1000 % 1000, v % 1000);
+    if (strcmp(jstr(x->u, "gamever"), gv)) {
+      json_object_set_new(x->u, "gamever", json_string(gv));
+      store_save();
+    }
+    size_t i, later = 0;
+    json_t *m;
+    json_array_foreach(json_object_get(c_menu, "Missions"), i, m) later += mission_later(m, v);
+    if (later) LOGI("client is game %s: %zu missions from later versions left out", gv, later);
+    else LOGI("client is game %s", gv);
+  }
   char s[256];
   snprintf(s, sizeof(s), "Unknown product version %s", jstr(x->body, "productVersion"));
   http_res_json(x->res, 200, json_string(s));
