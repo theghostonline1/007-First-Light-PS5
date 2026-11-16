@@ -1,0 +1,2410 @@
+diff --git a/app.schema.json b/app.schema.json
+index 69a5953..fd03fba 100644
+--- a/app.schema.json
++++ b/app.schema.json
+@@ -116,6 +116,27 @@
+         ]
+       },
+       "description": "Scripts whose subset Noto font is packaged in fonts/ and shaped and rasterized at runtime when text needs it: chinese (GB 2312), japanese (JIS X 0208), devanagari (Hindi), bengali, arabic (Arabic and Urdu). See docs/TEXT.md."
++    },
++    "jsIntrinsics": {
++      "type": "array",
++      "items": {
++        "enum": [
++          "date",
++          "proxy"
++        ]
++      },
++      "uniqueItems": true,
++      "description": "Optional QuickJS built-ins: full Date objects, Proxy. Off by default to keep the heap small."
++    },
++    "category": {
++      "enum": ["game", "media"],
++      "default": "game",
++      "description": "media: a Media tab app (applicationCategoryType 65536) that stays open beside a running game instead of closing it."
++    },
++    "stage": {
++      "type": "boolean",
++      "default": false,
++      "description": "GPU layers under and over the UI (native/shared/stage_fx.hpp): art backdrop, aurora, focus halo, frost, sweeps and bursts, driven through Stage in JS. The UI root then clears to transparent."
+     }
+   },
+   "additionalProperties": false,
+diff --git a/dependencies.lock.json b/dependencies.lock.json
+index d534f92..e7c0667 100644
+--- a/dependencies.lock.json
++++ b/dependencies.lock.json
+@@ -27,7 +27,8 @@
+       "patches/embeddedReact-european-glyphs.patch",
+       "patches/embeddedReact-text-shaper.patch",
+       "patches/embeddedReact-text-direction.patch",
+-      "patches/embeddedReact-text-clip.patch"
++      "patches/embeddedReact-text-clip.patch",
++      "patches/embeddedReact-software-alpha.patch"
+     ]
+   },
+   "platform": {
+@@ -111,6 +112,14 @@
+     "NotoSansArabic-Regular.ttf": {
+       "url": "https://raw.githubusercontent.com/notofonts/notofonts.github.io/47acfd3806a2b2c7f2b8a7cc95030ead55d03c21/fonts/NotoSansArabic/unhinted/ttf/NotoSansArabic-Regular.ttf",
+       "sha256": "bd86ca02f087d7f3c3788ba458fb6b73744c7639ed276b8d870dba6def6c40d0"
++    },
++    "NotoEmoji-Regular.ttf": {
++      "url": "https://raw.githubusercontent.com/google/fonts/b979dba422e445492b0eb9951ac52ee0b4d648c3/ofl/notoemoji/NotoEmoji%5Bwght%5D.ttf",
++      "sha256": "de6c18832938afc99caf132b39d6a30a19bac7f2e812e28db2535b4608d27551"
++    },
++    "NotoSansSymbols2-Regular.ttf": {
++      "url": "https://raw.githubusercontent.com/google/fonts/7b6724ac7ececc713e9ba93af309f7520c9a80a3/ofl/notosanssymbols2/NotoSansSymbols2-Regular.ttf",
++      "sha256": "7d5fb73b7ca67a6798101741f5d280a3d016a56a197afcd4199dbb57b4b82a21"
+     }
+   },
+   "sheenBidi": {
+diff --git a/native/desktop/CMakeLists.txt b/native/desktop/CMakeLists.txt
+index a23b9a6..0cdd058 100644
+--- a/native/desktop/CMakeLists.txt
++++ b/native/desktop/CMakeLists.txt
+@@ -41,9 +41,11 @@ target_compile_options(sheenbidi PRIVATE -w)
+ target_include_directories(sheenbidi PUBLIC "${SB_ROOT}/Headers" PRIVATE "${SB_ROOT}/Source")
+ # Same engine options on desktop and PS5, rather than the upstream demo's profile.
+ add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../ps5" runtime)
+-add_executable(ps5-react-preview host.cpp host_platform.cpp network_platform.cpp ../shared/network.cpp ../shared/network_api.cpp ../shared/archives.cpp ../shared/archive_writer.cpp rar_worker_process.cpp ../shared/archive_preflight.cpp ../shared/rar5_password.cpp ../shared/archive_api.cpp ../shared/package_api.cpp package_installer.cpp ../shared/browser_capture_api.cpp browser_capture.cpp ../shared/image_loader.cpp ../shared/image_api.cpp ../shared/sound_api.cpp ../shared/host_api.cpp "${HUI_ROOT}/src/audio/mixer.cpp" ../shared/gl_presenter.cpp ../shared/frame_stats.cpp ../shared/js_heap.cpp ../shared/damage_tracker.cpp ../shared/input_script.cpp ../shared/screenshot.cpp ../shared/text_shaper.cpp control.cpp "${APP_GENERATED}/assets.generated.c" "${APP_GENERATED}/sounds.generated.c")
++add_executable(ps5-react-preview host.cpp host_platform.cpp network_platform.cpp ../shared/network.cpp ../shared/network_api.cpp ../shared/archives.cpp ../shared/archive_writer.cpp rar_worker_process.cpp ../shared/archive_preflight.cpp ../shared/rar5_password.cpp ../shared/archive_api.cpp ../shared/package_api.cpp package_installer.cpp ../shared/browser_capture_api.cpp browser_capture.cpp ../shared/image_loader.cpp ../shared/image_api.cpp ../shared/sound_api.cpp ../shared/host_api.cpp "${HUI_ROOT}/src/audio/mixer.cpp" "${HUI_ROOT}/src/third_party/stb/vorbis.c" ../shared/gl_presenter.cpp ../shared/stage_fx.cpp ../shared/frame_stats.cpp ../shared/js_heap.cpp ../shared/damage_tracker.cpp ../shared/input_script.cpp ../shared/screenshot.cpp ../shared/text_shaper.cpp control.cpp "${APP_GENERATED}/assets.generated.c" "${APP_GENERATED}/sounds.generated.c")
+ target_compile_features(ps5-react-preview PRIVATE cxx_std_20)
+ target_compile_options(ps5-react-preview PRIVATE -Wall -Wextra -Werror)
++# Vendored stb_vorbis (music decoding) is third-party code: no warnings as errors there.
++set_source_files_properties("${HUI_ROOT}/src/third_party/stb/vorbis.c" PROPERTIES COMPILE_OPTIONS "-w")
+ target_include_directories(ps5-react-preview PRIVATE ../shared "${APP_GENERATED}" "${STB_IMAGE_DIR}" "${HUI_ROOT}/src" "${ER_ROOT}/engine/text")
+ # The preview reads the app's subset fonts where the bundle step writes them; the PS5 reads /app0/fonts.
+ target_compile_definitions(ps5-react-preview PRIVATE PS5_REACT_FONT_DIR="${APP_GENERATED}/fonts")
+diff --git a/native/desktop/host.cpp b/native/desktop/host.cpp
+index 71a8a17..c6de32b 100644
+--- a/native/desktop/host.cpp
++++ b/native/desktop/host.cpp
+@@ -178,12 +178,20 @@ struct Host {
+     desktop_set_controller(controller);
+     previous_tick = SDL_GetTicks();
+     er_perf_set_clock(perf_clock);
++#if PS5_REACT_STAGE
++    presenter.enable_stage(true); // app.json "stage": GPU layers under and over the UI
++#endif
+     return presenter.init(width, height);
+   }
+ 
+   bool boot(const char* path) {
+     backend_started = er_software_backend_init(width, height);
+     if (!backend_started || !damage_tracker_install(width, height)) return false;
++    if (presenter.stage_ready()) {
++      // The UI composites over the stage: its root clears to transparent instead of painting black.
++      er_set_root_clear(true);
++      er_software_clear(0);
++    }
+     if (network::start()) ps5_react_start_images();
+     ps5_react_start_sound();
+     ErRuntimeConfig cfg = {};
+@@ -192,6 +200,7 @@ struct Host {
+     cfg.malloc_functions = js_heap_functions();
+     cfg.max_stack_size = 1024 * 1024;
+     cfg.install_host_globals = ps5_react_install_host_api;
++    cfg.extra_intrinsics = PS5_REACT_JS_INTRINSICS;  // app.json "jsIntrinsics"
+     runtime_started = er_runtime_init(&cfg);
+     if (!runtime_started) return false;
+     if (controlled) {
+diff --git a/native/ps5/host_platform.cpp b/native/ps5/host_platform.cpp
+index 7af89a9..1c5dd4e 100644
+--- a/native/ps5/host_platform.cpp
++++ b/native/ps5/host_platform.cpp
+@@ -15,6 +15,7 @@
+ #include "platform/ps5/pad.hpp"
+ #include "platform/ps5/system.hpp"
+ #include <dirent.h>
++#include <pthread.h>
+ #include <dlfcn.h>
+ #include <fcntl.h>
+ #include <sys/mount.h>
+@@ -340,12 +341,63 @@ void keep_awake(bool enabled) {
+   next_power_tick_us = 0;
+ }
+ 
++namespace {
++// The motor stops here at its deadline, not only in Pad::tick on the frame loop: a long frame
++// (a press that re-renders a whole screen) otherwise holds a 30 ms tick until the frame ends.
++pthread_mutex_t rumble_lock = PTHREAD_MUTEX_INITIALIZER;
++pthread_cond_t rumble_wake = PTHREAD_COND_INITIALIZER;
++timespec rumble_deadline{};
++bool rumble_armed = false;
++bool rumble_thread = false;
++
++bool before(const timespec& a, const timespec& b) {
++  return a.tv_sec < b.tv_sec || (a.tv_sec == b.tv_sec && a.tv_nsec < b.tv_nsec);
++}
++
++void* rumble_stopper(void*) {
++  pthread_mutex_lock(&rumble_lock);
++  for (;;) {
++    if (!rumble_armed) {
++      pthread_cond_wait(&rumble_wake, &rumble_lock);
++      continue;
++    }
++    if (pthread_cond_timedwait(&rumble_wake, &rumble_lock, &rumble_deadline) != ETIMEDOUT) continue;
++    timespec now{};
++    clock_gettime(CLOCK_REALTIME, &now);
++    if (!rumble_armed || before(now, rumble_deadline)) continue;
++    rumble_armed = false;
++    if (active_pad) active_pad->rumble(0.001f, 0.001f);
++  }
++  return nullptr;
++}
++
++void arm_rumble_stop(float seconds) {
++  pthread_mutex_lock(&rumble_lock);
++  if (!rumble_thread) {
++    pthread_t thread;
++    rumble_thread = pthread_create(&thread, nullptr, rumble_stopper, nullptr) == 0;
++    if (rumble_thread) pthread_detach(thread);
++  }
++  clock_gettime(CLOCK_REALTIME, &rumble_deadline);
++  const long ns = rumble_deadline.tv_nsec + static_cast<long>(seconds * 1e9f);
++  rumble_deadline.tv_sec += ns / 1000000000L;
++  rumble_deadline.tv_nsec = ns % 1000000000L;
++  rumble_armed = true;
++  pthread_cond_signal(&rumble_wake);
++  pthread_mutex_unlock(&rumble_lock);
++}
++} // namespace
++
+ void vibrate(float strength, float seconds) {
+   if (!active_pad) return;
+   // Pad::rumble ignores zero; a strength below 1/255 writes stopped motors and
+   // still arms tick(), which clears it.
+-  if (strength <= 0.0f || seconds <= 0.0f) active_pad->rumble(0.001f, 0.001f);
+-  else active_pad->rumble(strength, seconds);
++  if (strength <= 0.0f || seconds <= 0.0f) {
++    active_pad->rumble(0.001f, 0.001f);
++    return;
++  }
++  active_pad->rumble(strength, seconds);
++  arm_rumble_stop(seconds);
+ }
+ 
+ namespace {
+diff --git a/native/ps5/native_host.cpp b/native/ps5/native_host.cpp
+index 51812f0..e59e847 100644
+--- a/native/ps5/native_host.cpp
++++ b/native/ps5/native_host.cpp
+@@ -17,6 +17,7 @@
+ #include "damage_tracker.hpp"
+ #include "frame_stats.hpp"
+ #include "gl_presenter.hpp"
++#include "stage_fx.hpp"
+ #include "image_loader.hpp"
+ #include "host_api.hpp"
+ #include "host_platform.hpp"
+@@ -317,12 +318,22 @@ bool run_proof() {
+   bool ok = display.open(PS5_REACT_SURFACE_WIDTH, PS5_REACT_SURFACE_HEIGHT);
+   async_log::write("[PS5-REACT] display=%d at %lldms", ok, since_launch_ms());
+   if (ok) {
++#if PS5_REACT_STAGE
++    stage::set_log([](const char* line) { async_log::write("%s", line); });
++    presenter.enable_stage(true); // app.json "stage": GPU layers under and over the UI
++#endif
+     ok = presenter.init(width, height);
+     async_log::write("[PS5-REACT] presenter=%d", ok);
+   }
+   if (ok) {
+     software = er_software_backend_init(width, height);
+     ok = software && damage_tracker_install(width, height);
++    if (ok && presenter.stage_ready()) {
++      // The UI composites over the stage: its root clears to transparent instead of painting black.
++      er_set_root_clear(true);
++      er_software_clear(0);
++    }
++    async_log::write("[PS5-REACT] stage=%d", presenter.stage_ready() ? 1 : 0);
+     async_log::write("[PS5-REACT] software framebuffer=%d %dx%d", ok, width, height);
+   }
+   // The pad opens before the bundle runs: it also initializes the user service
+@@ -350,6 +361,7 @@ bool run_proof() {
+     config.memory_limit = kJsMemoryLimit;
+     config.malloc_functions = js_heap_functions();
+     config.install_host_globals = ps5_react_install_host_api;
++    config.extra_intrinsics = PS5_REACT_JS_INTRINSICS;  // app.json "jsIntrinsics"
+     runtime = er_runtime_init(&config);
+     ok = runtime;
+     async_log::write("[PS5-REACT] runtime=%d at %lldms", ok, since_launch_ms());
+diff --git a/native/shared/damage_tracker.cpp b/native/shared/damage_tracker.cpp
+index fcc7a8b..c370a9d 100644
+--- a/native/shared/damage_tracker.cpp
++++ b/native/shared/damage_tracker.cpp
+@@ -75,6 +75,12 @@ void blend(const void* src, int stride, std::uint8_t alpha, int x, int y, int w,
+   note(x, y, w, h);
+ }
+ 
++// A transparent root's repaint wipe (er_set_root_clear): the cleared pixels must reach the GPU copy too.
++void clear(int x, int y, int w, int h, void* ctx) {
++  inner.clear_rect(x, y, w, h, ctx);
++  note(x, y, w, h);
++}
++
+ void move(int src_x, int src_y, int w, int h, int dst_x, int dst_y, void* ctx) {
+   inner.move_rect(src_x, src_y, w, h, dst_x, dst_y, ctx);
+   if (move_count == static_cast<int>(std::size(moves))) {
+@@ -105,6 +111,7 @@ bool damage_tracker_install(int width, int height) {
+   wrapper.copy_rect = copy;
+   wrapper.blend_rect = blend;
+   if (inner.move_rect) wrapper.move_rect = move;
++  if (inner.clear_rect) wrapper.clear_rect = clear;
+   fb_width = width; fb_height = height;
+   count = last = move_count = 0;
+   embedded_renderer_set_backend(&wrapper);
+diff --git a/native/shared/gl_presenter.cpp b/native/shared/gl_presenter.cpp
+index 52a7842..1217e58 100644
+--- a/native/shared/gl_presenter.cpp
++++ b/native/shared/gl_presenter.cpp
+@@ -2,6 +2,7 @@
+ // SPDX-License-Identifier: GPL-3.0-or-later
+ // Additional attribution term: see LICENSE-ATTRIBUTION.
+ #include "gl_presenter.hpp"
++#include "stage_fx.hpp"
+ 
+ #ifdef __APPLE__
+ #include <OpenGL/gl3.h>
+@@ -123,9 +124,13 @@ bool GlPresenter::init(int width, int height) {
+   }
+   // Without a buffer texture every size presents through the 2D texture.
+   if (glGetError() != GL_NO_ERROR) release_buffer();
++  // The stage is optional: when it can't start, the app presents as before.
++  if (want_stage_) stage::init(width, height);
+   return true;
+ }
+ 
++bool GlPresenter::stage_ready() const { return want_stage_ && stage::ready(); }
++
+ bool GlPresenter::draw(const std::uint32_t* argb, int sw, int sh) {
+   if (!program_ || !argb || sw <= 0 || sh <= 0) return false;
+   synced_ = buffer_synced_ = false;
+@@ -233,13 +238,30 @@ bool GlPresenter::move(const DamageMove& m) {
+ }
+ 
+ bool GlPresenter::present(int sw, int sh) {
++  if (stage_ready()) {
++    // Backdrop into the compose target, the UI blended over it (premultiplied), effects, then the window.
++    stage::begin_frame();
++    glEnable(GL_BLEND);
++    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
++    const bool ok = draw_ui(sw, sh, width_, height_, false);
++    glDisable(GL_BLEND);
++    stage::after_ui();
++    stage::finish(sw, sh);
++    return ok && glGetError() == GL_NO_ERROR;
++  }
+   glBindFramebuffer(GL_FRAMEBUFFER, 0);
+   glDisable(GL_BLEND); glDisable(GL_DEPTH_TEST); glDisable(GL_SCISSOR_TEST);
+   glDisable(GL_FRAMEBUFFER_SRGB);
++  return draw_ui(sw, sh, sw, sh, true);
++}
++
++// Draws the UI frame into the bound framebuffer: from the row buffers when they mirror it one to one,
++// else from the 2D texture, letterboxed into the viewport when asked.
++bool GlPresenter::draw_ui(int sw, int sh, int vw_full, int vh_full, bool letterbox) {
+   glBindVertexArray(vao_);
+   glActiveTexture(GL_TEXTURE0);
+   if (one_to_one(sw, sh)) {
+-    glViewport(0, 0, sw, sh);
++    glViewport(0, 0, vw_full, vh_full);
+     glBindTexture(GL_TEXTURE_BUFFER, buffer_textures_[0]);
+     glActiveTexture(GL_TEXTURE1);
+     glBindTexture(GL_TEXTURE_BUFFER, buffer_textures_[1]);
+@@ -249,13 +271,16 @@ bool GlPresenter::present(int sw, int sh) {
+     glUniform2i(glGetUniformLocation(buffer_program_, "size"), width_, height_);
+     glUniform1i(glGetUniformLocation(buffer_program_, "split"), split_);
+     glDrawArrays(GL_TRIANGLES, 0, 3);
++    glActiveTexture(GL_TEXTURE0);
+     return glGetError() == GL_NO_ERROR;
+   }
+-  glViewport(0, 0, sw, sh);
+-  glClearColor(0, 0, 0, 1); glClear(GL_COLOR_BUFFER_BIT);
+-  const float scale = std::min(float(sw) / width_, float(sh) / height_);
+-  const int vw = int(width_ * scale), vh = int(height_ * scale);
+-  glViewport((sw-vw)/2, (sh-vh)/2, vw, vh);
++  glViewport(0, 0, vw_full, vh_full);
++  if (letterbox) {
++    glClearColor(0, 0, 0, 1); glClear(GL_COLOR_BUFFER_BIT);
++    const float scale = std::min(float(vw_full) / width_, float(vh_full) / height_);
++    const int vw = int(width_ * scale), vh = int(height_ * scale);
++    glViewport((vw_full-vw)/2, (vh_full-vh)/2, vw, vh);
++  }
+   glBindTexture(GL_TEXTURE_2D, texture_);
+   glUseProgram(program_);
+   glUniform1i(glGetUniformLocation(program_, "frame"), 0);
+@@ -271,6 +296,7 @@ void GlPresenter::release_buffer() {
+ }
+ 
+ void GlPresenter::release() {
++  if (stage::ready()) stage::release();
+   release_buffer();
+   if (buffer_program_) glDeleteProgram(buffer_program_);
+   buffer_program_ = 0;
+diff --git a/native/shared/gl_presenter.hpp b/native/shared/gl_presenter.hpp
+index a016819..b04b8e7 100644
+--- a/native/shared/gl_presenter.hpp
++++ b/native/shared/gl_presenter.hpp
+@@ -16,6 +16,10 @@ public:
+   GlPresenter(const GlPresenter&) = delete;
+   GlPresenter& operator=(const GlPresenter&) = delete;
+   bool init(int width, int height);
++  // Before init: compose over the GPU stage (stage_fx.hpp). The framebuffer must then carry
++  // premultiplied alpha (er_set_root_clear). Off unless the app sets "stage": true.
++  void enable_stage(bool on) { want_stage_ = on; }
++  bool stage_ready() const;
+   // Uploads the whole buffer. Afterwards the GPU copy no longer mirrors the
+   // engine framebuffer, so the next damage draw uploads everything again.
+   bool draw(const std::uint32_t* argb, int surface_width, int surface_height);
+@@ -37,6 +41,9 @@ private:
+   unsigned int buffer_program_ = 0, buffers_[2] = {}, buffer_textures_[2] = {};
+   int split_ = 0;
+   bool buffer_synced_ = false;
++  bool want_stage_ = false;
++
++  bool draw_ui(int surface_width, int surface_height, int viewport_width, int viewport_height, bool letterbox);
+ 
+   bool one_to_one(int surface_width, int surface_height) const;
+   void upload_changed_rows(const std::uint32_t* argb, std::span<const ERRect> damage,
+diff --git a/native/shared/host_api.cpp b/native/shared/host_api.cpp
+index 83f2531..7ea97c4 100644
+--- a/native/shared/host_api.cpp
++++ b/native/shared/host_api.cpp
+@@ -1,6 +1,9 @@
+ // Copyright (C) 2026 half144 and PS5 React contributors
+ // SPDX-License-Identifier: GPL-3.0-or-later
+ // Additional attribution term: see LICENSE-ATTRIBUTION.
++#include "stage_fx.hpp"
++#include "digest.hpp"
++#include <openssl/evp.h>
+ #include "host_api.hpp"
+ #include "text_shaper.hpp"
+ 
+@@ -116,6 +119,34 @@ JSValue fs_stat(JSContext* ctx, JSValueConst, int, JSValueConst* argv) {
+   return entry(ctx, base_name(path.app()), st);
+ }
+ 
++// fs.sha256(path): hex SHA-256 of a file of up to 256 MiB, read in 1 MiB pieces. Synchronous: for
++// payloads and small archives (an installed ELF matched against a release's SHA256SUMS).
++JSValue fs_sha256(JSContext* ctx, JSValueConst, int, JSValueConst* argv) {
++  Path path(ctx, argv[0]);
++  const int fd = path ? open(path.real(), O_RDONLY) : -1;
++  if (fd < 0) return path.error("fs.sha256");
++  struct stat st;
++  if (fstat(fd, &st) != 0 || st.st_size > (static_cast<off_t>(256) << 20)) {
++    close(fd);
++    return JS_ThrowPlainError(ctx, "fs.sha256 %s: missing or larger than 256 MiB", path.app());
++  }
++  integrity::Hash hash;
++  std::vector<unsigned char> buffer(1u << 20);
++  for (;;) {
++    const ssize_t n = read(fd, buffer.data(), buffer.size());
++    if (n < 0) {
++      if (errno == EINTR) continue;
++      close(fd);
++      return path.error("fs.sha256");
++    }
++    if (n == 0) break;
++    hash.update(buffer.data(), static_cast<std::size_t>(n));
++  }
++  close(fd);
++  const std::string hex = hash.finish();
++  return hex.empty() ? JS_ThrowPlainError(ctx, "fs.sha256 %s: hashing failed", path.app()) : JS_NewString(ctx, hex.c_str());
++}
++
+ JSValue fs_read_file(JSContext* ctx, JSValueConst, int, JSValueConst* argv) {
+   Path path(ctx, argv[0]);
+   const int fd = path ? open(path.real(), O_RDONLY) : -1;
+@@ -452,10 +483,52 @@ JSValue namespace_object(JSContext* ctx, const char* space, const Function (&fun
+   return object;
+ }
+ 
++
++// crypto.verifyEd25519(message, signatureHex, publicKeyHex): whether `message` (UTF-8 text, as read
++// from a file or a response) carries a valid Ed25519 signature by that 32-byte key.
++bool from_hex(const char* hex, unsigned char* out, std::size_t size) {
++  if (!hex || std::strlen(hex) != size * 2) return false;
++  for (std::size_t i = 0; i < size; ++i) {
++    unsigned value = 0;
++    for (int k = 0; k < 2; ++k) {
++      const char c = hex[2 * i + k];
++      value <<= 4;
++      if (c >= '0' && c <= '9') value |= c - '0';
++      else if (c >= 'a' && c <= 'f') value |= c - 'a' + 10;
++      else if (c >= 'A' && c <= 'F') value |= c - 'A' + 10;
++      else return false;
++    }
++    out[i] = static_cast<unsigned char>(value);
++  }
++  return true;
++}
++
++JSValue crypto_verify_ed25519(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
++  if (argc < 3) return JS_ThrowTypeError(ctx, "crypto.verifyEd25519: expected message, signature and key");
++  std::size_t length = 0;
++  const char* message = JS_ToCStringLen(ctx, &length, argv[0]);
++  const char* signature_hex = JS_ToCString(ctx, argv[1]);
++  const char* key_hex = JS_ToCString(ctx, argv[2]);
++  unsigned char signature[64], key[32];
++  bool ok = message && from_hex(signature_hex, signature, sizeof signature) && from_hex(key_hex, key, sizeof key);
++  if (ok) {
++    EVP_PKEY* pkey = EVP_PKEY_new_raw_public_key(EVP_PKEY_ED25519, nullptr, key, sizeof key);
++    EVP_MD_CTX* md = EVP_MD_CTX_new();
++    ok = pkey && md && EVP_DigestVerifyInit(md, nullptr, nullptr, nullptr, pkey) == 1 &&
++         EVP_DigestVerify(md, signature, sizeof signature, reinterpret_cast<const unsigned char*>(message), length) == 1;
++    EVP_MD_CTX_free(md);
++    EVP_PKEY_free(pkey);
++  }
++  if (message) JS_FreeCString(ctx, message);
++  if (signature_hex) JS_FreeCString(ctx, signature_hex);
++  if (key_hex) JS_FreeCString(ctx, key_hex);
++  return JS_NewBool(ctx, ok);
++}
++
+ constexpr Function kFs[] = {
+   {"readDir", fs_read_dir, 1}, {"stat", fs_stat, 1}, {"readFile", fs_read_file, 1},
+   {"writeFile", fs_write_file, 4}, {"mkdir", fs_mkdir, 2}, {"remove", fs_remove, 1},
+-  {"removeTree", fs_remove_tree, 1},
++  {"removeTree", fs_remove_tree, 1}, {"sha256", fs_sha256, 1},
+   {"rename", fs_rename, 2}, {"chmod", fs_chmod, 2}, {"mounts", fs_mounts, 0}, {"diskUsage", fs_disk_usage, 1},
+ };
+ constexpr Function kDevice[] = {{"info", device_info, 0}};
+@@ -466,6 +539,7 @@ constexpr Function kPad[] = {
+ };
+ constexpr Function kPower[] = {{"keepAwake", power_keep_awake, 1}};
+ constexpr Function kText[] = {{"setLanguage", text_set_language, 1}};
++constexpr Function kCrypto[] = {{"verifyEd25519", crypto_verify_ed25519, 3}};
+ constexpr Function kRoot[] = {{"notify", notify, 2}, {"openURL", open_url, 1}, {"exit", request_exit, 1}};
+ } // namespace
+ 
+@@ -482,12 +556,14 @@ void ps5_react_install_host_api(JSContext* ctx) {
+   JS_SetPropertyStr(ctx, api, "pad", namespace_object(ctx, "pad", kPad));
+   JS_SetPropertyStr(ctx, api, "power", namespace_object(ctx, "power", kPower));
+   JS_SetPropertyStr(ctx, api, "text", namespace_object(ctx, "text", kText));
++  JS_SetPropertyStr(ctx, api, "crypto", namespace_object(ctx, "crypto", kCrypto));
+   JS_SetPropertyStr(ctx, api, "network", ps5_react_network_api(ctx));
+   JS_SetPropertyStr(ctx, api, "archives", ps5_react_archive_api(ctx));
+   JS_SetPropertyStr(ctx, api, "packages", ps5_react_package_api(ctx));
+   JS_SetPropertyStr(ctx, api, "browser", ps5_react_browser_capture_api(ctx));
+   JS_SetPropertyStr(ctx, api, "image", ps5_react_image_api(ctx));
+   JS_SetPropertyStr(ctx, api, "sound", ps5_react_sound_api(ctx));
++  JS_SetPropertyStr(ctx, api, "stage", ps5_react_stage_api(ctx));
+   JSValue global = JS_GetGlobalObject(ctx);
+   JS_SetPropertyStr(ctx, global, "__ps5ReactNative", api);
+   JS_FreeValue(ctx, global);
+diff --git a/native/shared/image_api.cpp b/native/shared/image_api.cpp
+index 9dec36a..3de44a1 100644
+--- a/native/shared/image_api.cpp
++++ b/native/shared/image_api.cpp
+@@ -107,7 +107,11 @@ JSValue poll(JSContext* ctx, JSValueConst, int, JSValueConst*) {
+   JSValue out = JS_NewArray(ctx);
+   std::uint32_t index = 0;
+   for (auto& result : images::poll(unregister)) {
+-    if (result.ready && !publish(result)) {
++    // The engine's table of images is smaller than the decoded cache can grow: make room in it
++    // from cached images nothing draws before giving up on a new one.
++    bool published = !result.ready || publish(result);
++    while (!published && images::evict_unused(unregister)) published = publish(result);
++    if (!published) {
+       images::discard(result.id, "the engine image registry is full");
+       result.ready = false; result.failed = true; result.pixels = nullptr;
+       result.error = "Image.load: the engine image registry is full";
+diff --git a/native/shared/image_loader.cpp b/native/shared/image_loader.cpp
+index 880a0e9..a05c7d5 100644
+--- a/native/shared/image_loader.cpp
++++ b/native/shared/image_loader.cpp
+@@ -622,6 +622,16 @@ public:
+     return out;
+   }
+ 
++  bool evict_unused(void (*evict)(std::uint32_t)) {
++    EntryPtr oldest;
++    for (const auto& [id, entry] : by_id_)
++      if (entry->reported && entry->pixels && !entry->refs && (!oldest || entry->used < oldest->used)) oldest = entry;
++    if (!oldest) return false;
++    evict(oldest->id);
++    forget(*oldest);
++    return true;
++  }
++
+ private:
+   static std::size_t bytes(const Entry& entry) { return static_cast<std::size_t>(entry.width) * entry.height * 4; }
+ 
+@@ -1005,6 +1015,7 @@ Service service;
+ bool start(const std::string& cache_directory) { return service.start(cache_directory); }
+ void stop(void (*evict)(std::uint32_t)) { service.stop(evict); }
+ void discard(std::uint32_t id, const std::string& reason) { service.discard(id, reason); }
++bool evict_unused(void (*evict)(std::uint32_t)) { return service.evict_unused(evict); }
+ std::uint32_t load(const std::string& url, int width, int height, Fit fit, bool prefetch, Result& result,
+                    std::string& error) {
+   return service.load(url, width, height, fit, prefetch, result, error);
+@@ -1060,6 +1071,7 @@ std::uint32_t load(const std::string& url, int, int, Fit, bool, Result&, std::st
+ void release(std::uint32_t, bool) {}
+ void warm(std::vector<std::string>) {}
+ std::vector<Result> poll(void (*)(std::uint32_t)) { return {}; }
++bool evict_unused(void (*)(std::uint32_t)) { return false; }
+ Memory memory() { return {}; }
+ void set_cache_bytes(std::size_t) {}
+ void hold_memory(bool) {}
+diff --git a/native/shared/image_loader.hpp b/native/shared/image_loader.hpp
+index 992e7ca..d4cf16e 100644
+--- a/native/shared/image_loader.hpp
++++ b/native/shared/image_loader.hpp
+@@ -64,6 +64,9 @@ void warm(std::vector<std::string> urls);
+ std::vector<Result> poll(void (*evict)(std::uint32_t id));
+ // Turns a ready image the caller could not use into a failure, freeing its pixels.
+ void discard(std::uint32_t id, const std::string& reason);
++// Evicts the least recently used image no element holds, calling `evict` first; false when every
++// cached image is in use. For a caller whose own table of images is full.
++bool evict_unused(void (*evict)(std::uint32_t id));
+ // Heap the loader holds now: encoded bytes (transfers, decode queue, encoded cache) and decoded pixels.
+ struct Memory { std::size_t encoded = 0, decoded = 0; };
+ Memory memory();
+diff --git a/native/shared/screenshot.cpp b/native/shared/screenshot.cpp
+index 479d45a..fcee9b5 100644
+--- a/native/shared/screenshot.cpp
++++ b/native/shared/screenshot.cpp
+@@ -2,6 +2,7 @@
+ // SPDX-License-Identifier: GPL-3.0-or-later
+ // Additional attribution term: see LICENSE-ATTRIBUTION.
+ #include "screenshot.hpp"
++#include "stage_fx.hpp"
+ #include <cstdint>
+ #include <cstdio>
+ #include <vector>
+@@ -12,7 +13,10 @@ extern "C" {
+ 
+ bool save_screenshot(const char* path, int step) {
+   const std::uint32_t* pixels = er_software_framebuffer();
+-  const int source_width = er_software_fb_width(), source_height = er_software_fb_height();
++  int source_width = er_software_fb_width(), source_height = er_software_fb_height();
++  // With the stage on, the picture on screen is the composed frame, not the UI layer alone.
++  std::vector<std::uint32_t> composed;
++  if (stage::ready() && stage::read_composed(composed, source_width, source_height)) pixels = composed.data();
+   const int width = source_width / step, height = source_height / step, row = (width * 3 + 3) & ~3;
+   if (!pixels || width <= 0 || height <= 0) return false;
+   FILE* file = std::fopen(path, "wb");
+diff --git a/native/shared/sound_api.cpp b/native/shared/sound_api.cpp
+index 77b32a0..40d1347 100644
+--- a/native/shared/sound_api.cpp
++++ b/native/shared/sound_api.cpp
+@@ -4,7 +4,16 @@
+ #include "host_api.hpp"
+ #include "baked_sounds.h"
+ #include "audio/mixer.hpp"
++#include "audio/stream_ring.hpp"
++#include "third_party/stb/vorbis.h"
++#include <atomic>
++#include <cmath>
++#include <chrono>
+ #include <cstdint>
++#include <cstdio>
++#include <mutex>
++#include <string>
++#include <thread>
+ #include <cstring>
+ #include <ctime>
+ #include <vector>
+@@ -55,7 +64,9 @@ JSValue play(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+   hui::audio::PlayParams params;
+   params.gain = static_cast<float>(clamp(volume, 0, 1));
+   params.pan = static_cast<float>(clamp(pan, -1, 1));
+-  params.pitch = sound->pitch;
++  double pitch = 1;
++  if (argc > 3 && !JS_IsUndefined(argv[3]) && JS_ToFloat64(ctx, &pitch, argv[3])) return JS_EXCEPTION;
++  params.pitch = sound->pitch * static_cast<float>(clamp(pitch, 0.25, 4));
+   params.bus = hui::audio::Bus::ui;
+   if (!mixer.play_clip(&sound->clip, params)) return JS_NewBool(ctx, false);
+   sound->busy_until_us = now + sound->duration_us;
+@@ -69,6 +80,145 @@ JSValue set_volume(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+   mixer.set_master_gain(static_cast<float>(clamp(volume, 0, 1)));
+   return JS_UNDEFINED;
+ }
++
++// ---- Music: one looping OGG Vorbis (48 kHz) streamed into the mixer's music deck 0. ----
++// A decoder thread keeps about a second decoded ahead; volume, fades and ducking are stream gain ramps.
++hui::audio::StreamRing music_ring{1u << 16};
++struct Music {
++  std::mutex mutex;
++  std::thread thread;
++  std::atomic<bool> quit{false};
++  std::string data;
++  stb_vorbis* vorbis = nullptr;
++  int channels = 0;
++  bool loop = true;
++  float volume = 0.5f;
++  std::int64_t duck_until_us = 0, close_at_us = 0;
++} music;
++
++void music_close_locked() {
++  if (music.vorbis) stb_vorbis_close(music.vorbis);
++  music.vorbis = nullptr;
++  music.data.clear();
++}
++
++void music_run() {
++  std::vector<float> decoded(2048 * 8), stereo(2048 * 2);
++  while (!music.quit.load()) {
++    {
++      std::lock_guard<std::mutex> lock(music.mutex);
++      const std::int64_t now = now_us();
++      if (music.close_at_us && now >= music.close_at_us) { music_close_locked(); music.close_at_us = 0; }
++      if (music.duck_until_us && now >= music.duck_until_us) {
++        mixer.set_stream_gain(0, music.volume, 0.8f);
++        music.duck_until_us = 0;
++      }
++      int restarts = 0;
++      while (music.vorbis && music_ring.space() >= 2048) {
++        const int ch = music.channels;
++        const int frames = stb_vorbis_get_samples_float_interleaved(music.vorbis, ch, decoded.data(), 2048 * ch);
++        if (frames <= 0) {
++          // End of the file: start over for a loop (twice in a row means a broken stream).
++          if (!music.loop || ++restarts > 1) { music_close_locked(); break; }
++          stb_vorbis_seek_start(music.vorbis);
++          continue;
++        }
++        restarts = 0;
++        for (int i = 0; i < frames; ++i) {
++          stereo[i * 2] = decoded[i * ch];
++          stereo[i * 2 + 1] = decoded[i * ch + (ch > 1 ? 1 : 0)];
++        }
++        music_ring.write(stereo.data(), static_cast<std::size_t>(frames));
++      }
++    }
++    std::this_thread::sleep_for(std::chrono::milliseconds(10));
++  }
++}
++
++// music.play(path, volume, fadeMs, loop)
++JSValue music_play(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
++  if (!audio || argc < 1) return JS_FALSE;
++  const char* path = JS_ToCString(ctx, argv[0]);
++  if (!path) return JS_EXCEPTION;
++  char real[1024] = "";
++  const bool allowed = host::resolve_path(path, real, sizeof real);
++  JS_FreeCString(ctx, path);
++  if (!allowed) return JS_FALSE;
++  double volume = 0.5, fade_ms = 1500;
++  if (argc > 1 && !JS_IsUndefined(argv[1])) JS_ToFloat64(ctx, &volume, argv[1]);
++  if (argc > 2 && !JS_IsUndefined(argv[2])) JS_ToFloat64(ctx, &fade_ms, argv[2]);
++  const bool loop = argc > 3 ? JS_ToBool(ctx, argv[3]) != 0 : true;
++  std::string data;
++  if (FILE* file = std::fopen(real, "rb")) {
++    char chunk[65536];
++    std::size_t n = 0;
++    while ((n = std::fread(chunk, 1, sizeof chunk, file)) > 0 && data.size() < 32u * 1024 * 1024) data.append(chunk, n);
++    std::fclose(file);
++  }
++  if (data.empty()) return JS_FALSE;
++  int error = 0;
++  stb_vorbis* vorbis = stb_vorbis_open_memory(reinterpret_cast<const unsigned char*>(data.data()),
++                                              static_cast<int>(data.size()), &error, nullptr);
++  if (!vorbis) return JS_FALSE;
++  const stb_vorbis_info info = stb_vorbis_get_info(vorbis);
++  if (info.sample_rate != static_cast<unsigned>(hui::audio::kSampleRate) || info.channels < 1) {
++    stb_vorbis_close(vorbis);
++    return JS_FALSE;
++  }
++  {
++    std::lock_guard<std::mutex> lock(music.mutex);
++    music_close_locked();
++    music.data = std::move(data);
++    // stb_vorbis keeps pointers into the buffer it was opened on: reopen on the moved copy.
++    stb_vorbis_close(vorbis);
++    music.vorbis = stb_vorbis_open_memory(reinterpret_cast<const unsigned char*>(music.data.data()),
++                                          static_cast<int>(music.data.size()), &error, nullptr);
++    music.channels = info.channels;
++    music.loop = loop;
++    music.volume = static_cast<float>(clamp(volume, 0, 1));
++    music.close_at_us = 0;
++    music.duck_until_us = 0;
++  }
++  if (!music.thread.joinable()) music.thread = std::thread(music_run);
++  mixer.set_stream_gain(0, 0, 0);
++  mixer.set_stream_gain(0, music.volume, static_cast<float>(clamp(fade_ms, 0, 10000) / 1000));
++  return JS_NewBool(ctx, music.vorbis != nullptr);
++}
++
++// music.stop(fadeMs)
++JSValue music_stop(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
++  double fade_ms = 600;
++  if (argc > 0 && !JS_IsUndefined(argv[0])) JS_ToFloat64(ctx, &fade_ms, argv[0]);
++  const double seconds = clamp(fade_ms, 0, 10000) / 1000;
++  mixer.set_stream_gain(0, 0, static_cast<float>(seconds));
++  std::lock_guard<std::mutex> lock(music.mutex);
++  music.close_at_us = now_us() + static_cast<std::int64_t>(seconds * 1e6) + 50000;
++  return JS_UNDEFINED;
++}
++
++// music.setVolume(volume, fadeMs)
++JSValue music_set_volume(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
++  double volume = 0.5, fade_ms = 300;
++  if (argc > 0) JS_ToFloat64(ctx, &volume, argv[0]);
++  if (argc > 1 && !JS_IsUndefined(argv[1])) JS_ToFloat64(ctx, &fade_ms, argv[1]);
++  std::lock_guard<std::mutex> lock(music.mutex);
++  music.volume = static_cast<float>(clamp(volume, 0, 1));
++  if (!music.duck_until_us) mixer.set_stream_gain(0, music.volume, static_cast<float>(clamp(fade_ms, 0, 10000) / 1000));
++  return JS_UNDEFINED;
++}
++
++// music.duck(db, holdMs): dips the music under a sting, then brings it back over 0.8 s.
++JSValue music_duck(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
++  double db = -6, hold_ms = 2500;
++  if (argc > 0 && !JS_IsUndefined(argv[0])) JS_ToFloat64(ctx, &db, argv[0]);
++  if (argc > 1 && !JS_IsUndefined(argv[1])) JS_ToFloat64(ctx, &hold_ms, argv[1]);
++  std::lock_guard<std::mutex> lock(music.mutex);
++  if (!music.vorbis) return JS_UNDEFINED;
++  const float gain = music.volume * static_cast<float>(std::pow(10.0, clamp(db, -60, 0) / 20));
++  mixer.set_stream_gain(0, gain, 0.15f);
++  music.duck_until_us = now_us() + static_cast<std::int64_t>(clamp(hold_ms, 0, 30000) * 1000);
++  return JS_UNDEFINED;
++}
+ } // namespace
+ 
+ bool ps5_react_start_sound() {
+@@ -88,11 +238,20 @@ bool ps5_react_start_sound() {
+     sound.pitch = static_cast<float>(baked.rate) / hui::audio::kSampleRate;
+     sound.duration_us = static_cast<std::int64_t>(baked.frames) * 1000000 / baked.rate;
+   }
++  // The music deck is attached before the audio thread starts (the mixer's rule), silent until played.
++  mixer.attach_stream(0, &music_ring);
++  mixer.set_stream_gain(0, 0, 0);
+   audio = host::start_audio(mixer);
+   return audio;
+ }
+ 
+ void ps5_react_stop_sound() {
++  music.quit = true;
++  if (music.thread.joinable()) music.thread.join();
++  {
++    std::lock_guard<std::mutex> lock(music.mutex);
++    music_close_locked();
++  }
+   if (audio) host::stop_audio();
+   audio = false;
+   sounds.clear();
+@@ -100,7 +259,11 @@ void ps5_react_stop_sound() {
+ 
+ JSValue ps5_react_sound_api(JSContext* ctx) {
+   JSValue out = JS_NewObject(ctx);
+-  JS_SetPropertyStr(ctx, out, "play", JS_NewCFunction(ctx, play, "play", 3));
++  JS_SetPropertyStr(ctx, out, "play", JS_NewCFunction(ctx, play, "play", 4));
++  JS_SetPropertyStr(ctx, out, "musicPlay", JS_NewCFunction(ctx, music_play, "musicPlay", 4));
++  JS_SetPropertyStr(ctx, out, "musicStop", JS_NewCFunction(ctx, music_stop, "musicStop", 1));
++  JS_SetPropertyStr(ctx, out, "musicVolume", JS_NewCFunction(ctx, music_set_volume, "musicVolume", 2));
++  JS_SetPropertyStr(ctx, out, "musicDuck", JS_NewCFunction(ctx, music_duck, "musicDuck", 2));
+   JS_SetPropertyStr(ctx, out, "setVolume", JS_NewCFunction(ctx, set_volume, "setVolume", 1));
+   return out;
+ }
+diff --git a/native/shared/stage_fx.cpp b/native/shared/stage_fx.cpp
+new file mode 100644
+index 0000000..3d4591f
+--- /dev/null
++++ b/native/shared/stage_fx.cpp
+@@ -0,0 +1,998 @@
++// Copyright (C) 2026 theghostonline
++// SPDX-License-Identifier: GPL-3.0-or-later
++// Part of PS5 React (half144); additional attribution term: see LICENSE-ATTRIBUTION.
++#include "stage_fx.hpp"
++#include "host_api.hpp"
++
++#ifdef __APPLE__
++#include <OpenGL/gl3.h>
++#elif defined(PROSPERO)
++#include <GL/glcorearb.h>
++#else
++#define GL_GLEXT_PROTOTYPES
++#include <SDL2/SDL_opengl.h>
++#endif
++
++#include <algorithm>
++#include <atomic>
++#include <cmath>
++#include <condition_variable>
++#include <cstdio>
++#include <cstdlib>
++#include <cstdarg>
++#include <cstring>
++#include <ctime>
++#include <memory>
++#include <mutex>
++#include <string>
++#include <thread>
++
++// A private JPEG/PNG decoder for art files (the image loader's copy is static to its own file).
++#define STBI_NO_THREAD_LOCALS
++#define STBI_NO_STDIO
++#define STBI_NO_HDR
++#define STBI_NO_LINEAR
++#define STBI_ONLY_JPEG
++#define STBI_ONLY_PNG
++#define STB_IMAGE_STATIC
++#define STB_IMAGE_IMPLEMENTATION
++#pragma clang diagnostic push
++#pragma clang diagnostic ignored "-Wunused-function"
++#pragma clang diagnostic ignored "-Wsign-compare"
++#pragma clang diagnostic ignored "-Wunused-parameter"
++#pragma clang diagnostic ignored "-Wmissing-field-initializers"
++#pragma clang diagnostic ignored "-Wimplicit-fallthrough"
++#include "stb_image.h"
++#pragma clang diagnostic pop
++
++namespace {
++
++// ---------------------------------------------------------------------------------------------
++// Motion helpers
++// ---------------------------------------------------------------------------------------------
++
++void (*g_log)(const char*) = nullptr;
++void logf(const char* format, ...) __attribute__((format(printf, 1, 2)));
++void logf(const char* format, ...) {
++  char line[512];
++  va_list args;
++  va_start(args, format);
++  std::vsnprintf(line, sizeof line, format, args);
++  va_end(args);
++  if (g_log) g_log(line); else std::fprintf(stderr, "%s\n", line);
++}
++
++double now_seconds() {
++  timespec t = {};
++  clock_gettime(CLOCK_MONOTONIC, &t);
++  return t.tv_sec + t.tv_nsec * 1e-9;
++}
++
++// Critically damped spring, implicit Euler: stable at any frame time, no overshoot.
++struct Spring {
++  float x = 0, v = 0, target = 0;
++  void snap(float value) { x = target = value; v = 0; }
++  bool step(float dt, float omega) {
++    const float f = 1 + 2 * dt * omega, oo = omega * omega, hoo = dt * oo, hhoo = dt * hoo;
++    const float inv = 1 / (f + hhoo);
++    const float nx = (f * x + dt * v + hhoo * target) * inv;
++    v = (v + hoo * (target - x)) * inv;
++    x = nx;
++    if (std::fabs(x - target) < 1e-4f && std::fabs(v) < 1e-4f) { x = target; v = 0; return false; }
++    return true;
++  }
++};
++
++struct Color3 {
++  Spring c[3];
++  void snap(std::uint32_t rgb) { for (int i = 0; i < 3; ++i) c[i].snap(((rgb >> (16 - 8 * i)) & 0xFF) / 255.0f); }
++  void target(std::uint32_t rgb) { for (int i = 0; i < 3; ++i) c[i].target = ((rgb >> (16 - 8 * i)) & 0xFF) / 255.0f; }
++  void step(float dt, float omega) { for (Spring& s : c) s.step(dt, omega); }
++};
++
++float smooth01(float t) {
++  t = std::clamp(t, 0.0f, 1.0f);
++  return t * t * (3 - 2 * t);
++}
++
++// ---------------------------------------------------------------------------------------------
++// Shaders
++// ---------------------------------------------------------------------------------------------
++
++const char* kVertex = R"(#version 410 core
++void main() {
++  vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
++  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
++}
++)";
++
++// Shared helpers. px: render pixels from the top left. st: 0..1 from the top left.
++const char* kCommon = R"(
++float hash12(vec2 p) {
++  vec3 q = fract(vec3(p.xyx) * 0.1031);
++  q += dot(q, q.yzx + 33.33);
++  return fract((q.x + q.y) * q.z);
++}
++float vnoise(vec2 p) {
++  vec2 i = floor(p), f = fract(p);
++  vec2 u = f * f * (3.0 - 2.0 * f);
++  return mix(mix(hash12(i), hash12(i + vec2(1, 0)), u.x), mix(hash12(i + vec2(0, 1)), hash12(i + vec2(1, 1)), u.x), u.y);
++}
++float fbm(vec2 p) {
++  float v = 0.0, a = 0.5;
++  mat2 m = mat2(1.6, 1.2, -1.2, 1.6);
++  for (int i = 0; i < 4; ++i) { v += a * vnoise(p); p = m * p; a *= 0.5; }
++  return v;
++}
++float sd_round_box(vec2 p, vec2 half_size, float r) {
++  r = min(r, min(half_size.x, half_size.y));
++  vec2 q = abs(p) - half_size + r;
++  return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
++}
++)";
++
++const char* kBackdrop = R"(
++out vec4 color;
++uniform vec2 res;
++uniform float time;
++uniform float motion;
++uniform vec3 base0, base1;
++uniform vec3 tint_a, tint_b;
++uniform float aurora;
++uniform sampler2D art_sharp0, art_blur0, art_sharp1, art_blur1;
++uniform vec2 art_size0, art_size1;
++uniform vec4 art0, art1;     // x alpha, y blur, z dim, w presence
++uniform vec3 drift;          // zoom, pan x, pan y
++uniform vec4 halo;           // x y w h (px)
++uniform vec4 halo_color;     // rgb, intensity
++uniform float halo_radius;
++uniform float halo_spread;
++uniform sampler2D frost;
++uniform float frost_mix;
++uniform float vignette;
++
++vec2 cover(vec2 st, vec2 size) {
++  float sr = res.x / res.y, tr = size.x / max(size.y, 1.0);
++  vec2 s = tr > sr ? vec2(sr / tr, 1.0) : vec2(1.0, tr / sr);
++  return (st - 0.5) * s / drift.x + 0.5 + drift.yz;
++}
++vec3 art(sampler2D sharp, sampler2D blurred, vec2 size, vec4 look, vec2 st) {
++  vec2 uv = cover(st, size);
++  vec3 a = mix(texture(sharp, uv).rgb, texture(blurred, uv).rgb, look.y);
++  return a * (1.0 - look.z);
++}
++void main() {
++  vec2 px = vec2(gl_FragCoord.x, res.y - gl_FragCoord.y);
++  vec2 st = px / res;
++  // Brand base: a soft diagonal between two inks.
++  vec3 col = mix(base0, base1, smoothstep(0.0, 1.0, st.x * 0.55 + st.y * 0.45));
++  // Art, older under newer.
++  if (art1.w > 0.5) col = mix(col, art(art_sharp1, art_blur1, art_size1, art1, st), art1.x);
++  if (art0.w > 0.5) col = mix(col, art(art_sharp0, art_blur0, art_size0, art0, st), art0.x);
++  // Aurora: domain-warped noise in the two tints, screened over.
++  if (aurora > 0.001) {
++    float t = time * 0.045 * motion;
++    vec2 q = vec2(st.x * res.x / res.y, st.y) * 1.35;
++    vec2 w = vec2(fbm(q + vec2(0.0, t)), fbm(q + vec2(5.2, 1.3) - t * 0.8));
++    float n = fbm(q + 2.4 * w + vec2(t * 0.6, -t * 0.35));
++    vec3 band = mix(tint_a, tint_b, smoothstep(0.3, 0.8, w.x + 0.25 * sin(t * 2.0)));
++    float lift = smoothstep(0.42, 0.95, n) * (0.55 + 0.45 * (1.0 - st.y));
++    vec3 light = band * lift * aurora;
++    col = 1.0 - (1.0 - col) * (1.0 - light);
++  }
++  // Halo behind the focused card.
++  if (halo_color.a > 0.002 && halo.z > 0.0) {
++    vec2 c = halo.xy + halo.zw * 0.5;
++    float d = sd_round_box(px - c, halo.zw * 0.5, halo_radius);
++    float g = exp(-max(d, 0.0) * max(d, 0.0) / (2.0 * halo_spread * halo_spread));
++    col += halo_color.rgb * halo_color.a * g;
++  }
++  // Frosted copy of the last frame, under a dialog.
++  if (frost_mix > 0.001) {
++    vec3 f = texture(frost, gl_FragCoord.xy / res).rgb * 0.62;
++    col = mix(col, f, frost_mix);
++  }
++  // Vignette and dither (no banding in the dark gradients).
++  vec2 v = st - 0.5;
++  col *= 1.0 - vignette * smoothstep(0.25, 0.95, dot(v, v) * 2.2);
++  col += (hash12(gl_FragCoord.xy + fract(time) * 61.0) - 0.5) / 255.0;
++  color = vec4(clamp(col, 0.0, 1.0), 1.0);
++}
++)";
++
++const char* kEffects = R"(
++out vec4 color;
++uniform vec2 res;
++uniform vec4 sweep_rect;    // x y w h
++uniform float sweep_radius;
++uniform float sweep_t;      // 0..1, <0 off
++uniform vec3 burst_color;
++uniform vec2 burst_at;
++uniform float burst_t;      // seconds since start, <0 off
++uniform float burst_seed;
++void main() {
++  vec2 px = vec2(gl_FragCoord.x, res.y - gl_FragCoord.y);
++  vec3 add = vec3(0.0);
++  if (sweep_t >= 0.0) {
++    vec2 c = sweep_rect.xy + sweep_rect.zw * 0.5;
++    float d = sd_round_box(px - c, sweep_rect.zw * 0.5, sweep_radius);
++    if (d < 0.5) {
++      vec2 dir = normalize(vec2(1.0, -0.42));
++      float span = abs(dir.x) * sweep_rect.z + abs(dir.y) * sweep_rect.w;
++      float x = dot(px - sweep_rect.xy - vec2(0.0, sweep_rect.w), dir) / span;
++      float centre = mix(-0.25, 1.25, sweep_t);
++      float band = exp(-pow((x - centre) / 0.07, 2.0)) + 0.35 * exp(-pow((x - centre + 0.12) / 0.03, 2.0));
++      float edge = clamp(0.5 - d, 0.0, 1.0);
++      add += vec3(1.0) * band * 0.16 * edge * sin(3.14159 * sweep_t);
++    }
++  }
++  if (burst_t >= 0.0) {
++    float life = 1.1;
++    for (int i = 0; i < 28; ++i) {
++      float fi = float(i);
++      float h1 = hash12(vec2(fi, burst_seed)), h2 = hash12(vec2(burst_seed, fi * 1.7));
++      float age = burst_t - h2 * 0.12;
++      if (age < 0.0 || age > life) continue;
++      float a = fi / 28.0 * 6.28318 + h1 * 0.6;
++      float speed = 260.0 + 340.0 * h2;
++      float k = 1.0 - exp(-age * 3.2);
++      vec2 p = burst_at + vec2(cos(a), sin(a)) * speed * k / 3.2 + vec2(0.0, 90.0 * age * age);
++      float r = mix(7.0, 2.0, age / life);
++      float d = length(px - p);
++      float fade = 1.0 - age / life;
++      add += mix(burst_color, vec3(1.0), 0.35) * exp(-d * d / (r * r)) * fade * fade * 0.9;
++    }
++  }
++  color = vec4(add, 0.0);
++}
++)";
++
++// 9 taps through linear filtering (5 fetches); orientation-preserving.
++const char* kBlur = R"(#version 410 core
++out vec4 color;
++uniform sampler2D src;
++uniform vec2 out_size;
++uniform vec2 dir;     // texel step in uv
++void main() {
++  vec2 uv = gl_FragCoord.xy / out_size;
++  vec4 s = texture(src, uv) * 0.2270270270;
++  s += (texture(src, uv + dir * 1.3846153846) + texture(src, uv - dir * 1.3846153846)) * 0.3162162162;
++  s += (texture(src, uv + dir * 3.2307692308) + texture(src, uv - dir * 3.2307692308)) * 0.0702702703;
++  color = s;
++}
++)";
++
++// Texture copies as draws. ps5-opengl runs glBlitFramebuffer on the CPU (about 150 ms for a 1080p
++// frame on the console), a draw is a fraction of a millisecond. `spread` > 0 averages four taps a
++// quarter destination pixel apart, for downscaling without shimmer.
++const char* kCopy = R"(#version 410 core
++out vec4 color;
++uniform sampler2D src;
++uniform vec4 box;     // x y w h of the destination viewport
++uniform float spread; // 0: one tap; 1: four taps
++void main() {
++  vec2 uv = (gl_FragCoord.xy - box.xy) / box.zw;
++  vec3 c = texture(src, uv).rgb;
++  if (spread > 0.0) {
++    vec2 d = spread * 0.25 / box.zw;
++    c = 0.25 * (texture(src, uv + vec2(d.x, d.y)).rgb + texture(src, uv + vec2(-d.x, d.y)).rgb
++              + texture(src, uv + vec2(d.x, -d.y)).rgb + texture(src, uv + vec2(-d.x, -d.y)).rgb);
++  }
++  color = vec4(c, 1.0);
++}
++)";
++
++GLuint compile(GLenum type, const char* const* sources, int count) {
++  GLuint shader = glCreateShader(type);
++  glShaderSource(shader, count, sources, nullptr);
++  glCompileShader(shader);
++  GLint ok = 0;
++  glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
++  if (!ok) {
++    char log[2048] = {};
++    glGetShaderInfoLog(shader, sizeof log, nullptr, log);
++    std::fprintf(stderr, "[stage] shader compile failed: %s\n", log);
++    glDeleteShader(shader);
++    return 0;
++  }
++  return shader;
++}
++
++GLuint program(const char* const* fragment, int count) {
++  GLuint vs = compile(GL_VERTEX_SHADER, &kVertex, 1);
++  GLuint fs = compile(GL_FRAGMENT_SHADER, fragment, count);
++  if (!vs || !fs) {
++    if (vs) glDeleteShader(vs);
++    if (fs) glDeleteShader(fs);
++    return 0;
++  }
++  GLuint p = glCreateProgram();
++  glAttachShader(p, vs); glAttachShader(p, fs);
++  glLinkProgram(p);
++  glDeleteShader(vs); glDeleteShader(fs);
++  GLint linked = 0;
++  glGetProgramiv(p, GL_LINK_STATUS, &linked);
++  if (!linked) {
++    char log[2048] = {};
++    glGetProgramInfoLog(p, sizeof log, nullptr, log);
++    std::fprintf(stderr, "[stage] program link failed: %s\n", log);
++    glDeleteProgram(p);
++    return 0;
++  }
++  return p;
++}
++
++GLuint make_texture(int w, int h, const void* rgba) {
++  GLuint t = 0;
++  glGenTextures(1, &t);
++  glBindTexture(GL_TEXTURE_2D, t);
++  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
++  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
++  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
++  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
++  glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
++  glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
++  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
++  return t;
++}
++
++struct Target {
++  GLuint fbo = 0, tex = 0;
++  int w = 0, h = 0;
++  bool make(int width, int height) {
++    w = width; h = height;
++    tex = make_texture(w, h, nullptr);
++    glGenFramebuffers(1, &fbo);
++    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
++    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
++    const bool ok = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
++    glBindFramebuffer(GL_FRAMEBUFFER, 0);
++    return ok;
++  }
++  void release() {
++    if (fbo) glDeleteFramebuffers(1, &fbo);
++    if (tex) glDeleteTextures(1, &tex);
++    fbo = tex = 0;
++  }
++};
++
++// ---------------------------------------------------------------------------------------------
++// Art decoding (worker thread): newest request wins.
++// ---------------------------------------------------------------------------------------------
++
++struct Decoded {
++  std::uint64_t serial = 0;
++  int w = 0, h = 0;
++  std::vector<unsigned char> rgba;
++  std::string error;
++};
++
++struct ArtWorker {
++  std::mutex mutex;
++  std::condition_variable wake;
++  std::thread thread;
++  bool quit = false;
++  std::string pending_path;
++  std::uint64_t pending_serial = 0;
++  std::unique_ptr<Decoded> done;
++
++  void request(const std::string& path, std::uint64_t serial) {
++    {
++      std::lock_guard<std::mutex> lock(mutex);
++      pending_path = path;
++      pending_serial = serial;
++      if (!thread.joinable()) thread = std::thread([this] { run(); });
++    }
++    wake.notify_one();
++  }
++  std::unique_ptr<Decoded> take() {
++    std::lock_guard<std::mutex> lock(mutex);
++    return std::move(done);
++  }
++  void stop() {
++    {
++      std::lock_guard<std::mutex> lock(mutex);
++      quit = true;
++    }
++    wake.notify_one();
++    if (thread.joinable()) thread.join();
++    quit = false;
++  }
++  void run() {
++    for (;;) {
++      std::string path;
++      std::uint64_t serial = 0;
++      {
++        std::unique_lock<std::mutex> lock(mutex);
++        wake.wait(lock, [this] { return quit || pending_serial; });
++        if (quit) return;
++        path.swap(pending_path);
++        serial = pending_serial;
++        pending_serial = 0;
++      }
++      auto out = std::make_unique<Decoded>();
++      out->serial = serial;
++      decode(path, *out);
++      std::lock_guard<std::mutex> lock(mutex);
++      if (!pending_serial) done = std::move(out); // a newer request supersedes this result
++    }
++  }
++  static void decode(const std::string& app_path, Decoded& out) {
++    char real[1024] = "";
++    if (!host::resolve_path(app_path.c_str(), real, sizeof real)) { out.error = "path not allowed"; return; }
++    FILE* file = std::fopen(real, "rb");
++    if (!file) { out.error = "cannot open"; return; }
++    std::fseek(file, 0, SEEK_END);
++    const long size = std::ftell(file);
++    std::fseek(file, 0, SEEK_SET);
++    if (size <= 0 || size > 12 * 1024 * 1024) { std::fclose(file); out.error = "bad size"; return; }
++    std::vector<unsigned char> bytes(static_cast<std::size_t>(size));
++    const bool read = std::fread(bytes.data(), 1, bytes.size(), file) == bytes.size();
++    std::fclose(file);
++    if (!read) { out.error = "read failed"; return; }
++    int w = 0, h = 0, n = 0;
++    stbi_uc* pixels = stbi_load_from_memory(bytes.data(), static_cast<int>(bytes.size()), &w, &h, &n, 4);
++    if (!pixels || w <= 0 || h <= 0) { out.error = "decode failed"; if (pixels) stbi_image_free(pixels); return; }
++    // Keep at most 1920 wide: a full-screen cover never needs more.
++    int step = 1;
++    while (w / step > 1920 || h / step > 1920) ++step;
++    out.w = w / step; out.h = h / step;
++    out.rgba.resize(static_cast<std::size_t>(out.w) * out.h * 4);
++    for (int y = 0; y < out.h; ++y)
++      for (int x = 0; x < out.w; ++x) {
++        unsigned sum[4] = {};
++        for (int dy = 0; dy < step; ++dy)
++          for (int dx = 0; dx < step; ++dx) {
++            const stbi_uc* p = pixels + (static_cast<std::size_t>(y * step + dy) * w + (x * step + dx)) * 4;
++            for (int c = 0; c < 4; ++c) sum[c] += p[c];
++          }
++        unsigned char* o = out.rgba.data() + (static_cast<std::size_t>(y) * out.w + x) * 4;
++        for (int c = 0; c < 4; ++c) o[c] = static_cast<unsigned char>(sum[c] / (step * step));
++      }
++    stbi_image_free(pixels);
++  }
++};
++
++// ---------------------------------------------------------------------------------------------
++// State
++// ---------------------------------------------------------------------------------------------
++
++struct Art {
++  GLuint sharp = 0;
++  Target blurred;
++  int w = 0, h = 0;
++  float alpha = 0;           // cross-fade progress 0..1
++  void release() {
++    if (sharp) glDeleteTextures(1, &sharp);
++    sharp = 0;
++    blurred.release();
++    w = h = 0;
++  }
++};
++
++struct Stage {
++  bool ready = false;
++  int width = 0, height = 0;
++  GLuint vao = 0, backdrop = 0, effects = 0, blur = 0, copy = 0;
++  // Debug switches, re-read from /app0/dev/stage.txt about once a second when that file exists:
++  // noaurora noart nohalo nobackdrop direct blit timing
++  bool dbg_noaurora = false, dbg_noart = false, dbg_nohalo = false, dbg_nobackdrop = false;
++  bool dbg_direct = false, dbg_blit = false, dbg_timing = false;
++  double dbg_next_read = 0, dbg_next_report = 0;
++  double t_backdrop = 0, t_ui = 0, t_fx = 0, t_finish = 0, mark = 0;
++  int t_frames = 0;
++  Target compose, frost_a, frost_b, art_a, art_b;
++  GLuint black = 0;
++
++  double last = 0, time = 0;
++  bool motion = true;
++
++  Color3 base0, base1, tint_a, tint_b, halo_color;
++  Spring aurora, art_blur, art_dim, halo_x, halo_y, halo_w, halo_h, halo_on;
++  float halo_radius = 24, halo_spread = 26, halo_strength = 0.55f;
++
++  Art art_now, art_old;
++  std::uint64_t art_serial = 0;
++  float art_fade_s = 0.6f;
++  std::string art_path;
++
++  // Sweep and burst.
++  float sweep_x = 0, sweep_y = 0, sweep_w = 0, sweep_h = 0, sweep_r = 0, sweep_len = 0.7f;
++  double sweep_start = -1;
++  std::uint32_t burst_rgb = 0xffffff;
++  float burst_x = 0, burst_y = 0, burst_seed = 0;
++  double burst_start = -1;
++
++  // Frost.
++  bool frost_wanted = false, frost_has = false;
++  Spring frost_mix;
++  float frost_speed = 14;
++
++  ArtWorker worker;
++};
++
++Stage s;
++
++void use_vao() { glBindVertexArray(s.vao); }
++
++void draw_blur(const Target& from, const Target& to, float sx, float sy) {
++  glBindFramebuffer(GL_FRAMEBUFFER, to.fbo);
++  glViewport(0, 0, to.w, to.h);
++  glUseProgram(s.blur);
++  glActiveTexture(GL_TEXTURE0);
++  glBindTexture(GL_TEXTURE_2D, from.tex);
++  glUniform1i(glGetUniformLocation(s.blur, "src"), 0);
++  glUniform2f(glGetUniformLocation(s.blur, "out_size"), float(to.w), float(to.h));
++  glUniform2f(glGetUniformLocation(s.blur, "dir"), sx / from.w, sy / from.h);
++  glDrawArrays(GL_TRIANGLES, 0, 3);
++}
++
++// Blurs `a` in place (through `b`) with widening passes.
++void blur_in_place(Target& a, Target& b, int passes) {
++  for (int i = 0; i < passes; ++i) {
++    const float step = 1.0f + i * 1.25f;
++    draw_blur(a, b, step, 0);
++    draw_blur(b, a, 0, step);
++  }
++}
++
++// Draws texture `tex` into `fbo` over the viewport x y w h (orientation kept).
++void draw_texture(GLuint tex, GLuint fbo, int x, int y, int w, int h, float spread) {
++  glBindFramebuffer(GL_FRAMEBUFFER, fbo);
++  glViewport(x, y, w, h);
++  use_vao();
++  glUseProgram(s.copy);
++  glActiveTexture(GL_TEXTURE0);
++  glBindTexture(GL_TEXTURE_2D, tex);
++  glUniform1i(glGetUniformLocation(s.copy, "src"), 0);
++  glUniform4f(glGetUniformLocation(s.copy, "box"), float(x), float(y), float(w), float(h));
++  glUniform1f(glGetUniformLocation(s.copy, "spread"), spread);
++  glDrawArrays(GL_TRIANGLES, 0, 3);
++}
++
++// Copies texture `tex` (w x h) into target `to`, scaled.
++void blit_texture(GLuint tex, int w, int h, const Target& to) {
++  draw_texture(tex, to.fbo, 0, 0, to.w, to.h, (w > to.w * 1.5f || h > to.h * 1.5f) ? 1.0f : 0.0f);
++  glBindFramebuffer(GL_FRAMEBUFFER, 0);
++}
++
++void adopt_art(std::unique_ptr<Decoded> decoded) {
++  if (!decoded || decoded->serial != s.art_serial) return;
++  if (!decoded->error.empty()) {
++    std::fprintf(stderr, "[stage] art %s: %s\n", s.art_path.c_str(), decoded->error.c_str());
++    return;
++  }
++  s.art_old.release();
++  s.art_old = s.art_now;
++  s.art_now = Art{};
++  Art& a = s.art_now;
++  a.w = decoded->w; a.h = decoded->h;
++  a.sharp = make_texture(a.w, a.h, decoded->rgba.data());
++  // Blurred copy: down to at most 480 wide, then to 240 wide (two linear steps, less shimmer than
++  // one big step), then blurred.
++  const int bw = 240, bh = std::max(1, a.h * bw / a.w);
++  const int mw = std::min(a.w, 480), mh = std::max(1, a.h * mw / a.w);
++  Target mid;
++  mid.make(mw, mh);
++  blit_texture(a.sharp, a.w, a.h, mid);
++  a.blurred.make(bw, bh);
++  Target spare;
++  spare.make(bw, bh);
++  blit_texture(mid.tex, mid.w, mid.h, a.blurred);
++  use_vao();
++  blur_in_place(a.blurred, spare, 3);
++  mid.release();
++  spare.release();
++  a.alpha = 0;
++}
++
++void read_debug_flags(double now) {
++  if (now < s.dbg_next_read) return;
++  s.dbg_next_read = now + 1.0;
++  char real[512] = "";
++  char text[256] = "";
++  if (host::resolve_path("/app0/dev/stage.txt", real, sizeof real)) {
++    if (FILE* file = std::fopen(real, "rb")) {
++      text[std::fread(text, 1, sizeof text - 1, file)] = 0;
++      std::fclose(file);
++    }
++  }
++  const auto has = [&](const char* word) { return std::strstr(text, word) != nullptr; };
++  const bool was_timing = s.dbg_timing;
++  s.dbg_noaurora = has("noaurora"); s.dbg_noart = has("noart"); s.dbg_nohalo = has("nohalo");
++  s.dbg_nobackdrop = has("nobackdrop"); s.dbg_direct = has("direct"); s.dbg_blit = has("blit");
++  s.dbg_timing = has("timing");
++  if (s.dbg_timing && !was_timing) logf("[stage] debug flags: %s", text);
++}
++
++double gpu_mark(double since, double& bucket) {
++  if (!s.dbg_timing) return 0;
++  glFinish();
++  const double now = now_seconds();
++  bucket += now - since;
++  return now;
++}
++
++GLuint target_fbo() { return s.dbg_direct ? 0 : s.compose.fbo; }
++
++void set_uniform3(GLuint p, const char* name, const Color3& c) {
++  glUniform3f(glGetUniformLocation(p, name), c.c[0].x, c.c[1].x, c.c[2].x);
++}
++
++} // namespace
++
++// ---------------------------------------------------------------------------------------------
++// Public frame hooks
++// ---------------------------------------------------------------------------------------------
++
++namespace stage {
++
++bool ready() { return s.ready; }
++
++bool init(int width, int height) {
++  if (s.ready) return true;
++  s.width = width; s.height = height;
++  const char* backdrop_src[] = {"#version 410 core\n", kCommon, kBackdrop};
++  const char* effects_src[] = {"#version 410 core\n", kCommon, kEffects};
++  s.backdrop = program(backdrop_src, 3);
++  s.effects = program(effects_src, 3);
++  s.blur = program(&kBlur, 1);
++  s.copy = program(&kCopy, 1);
++  glGenVertexArrays(1, &s.vao);
++  bool ok = s.backdrop && s.effects && s.blur && s.copy && s.vao;
++  ok = ok && s.compose.make(width, height);
++  ok = ok && s.frost_a.make(width / 4, height / 4) && s.frost_b.make(width / 4, height / 4);
++  const unsigned char black[4] = {0, 0, 0, 255};
++  s.black = make_texture(1, 1, black);
++  ok = ok && glGetError() == GL_NO_ERROR;
++  if (!ok) {
++    std::fprintf(stderr, "[stage] init failed; presenting without the stage\n");
++    release();
++    return false;
++  }
++  s.base0.snap(0x0d0c16); s.base1.snap(0x1a1530);
++  s.tint_a.snap(0x8466ff); s.tint_b.snap(0x3d7dff);
++  s.halo_color.snap(0x8466ff);
++  s.aurora.snap(0.55f); s.art_blur.snap(1); s.art_dim.snap(0.45f);
++  s.last = now_seconds();
++  s.ready = true;
++  return true;
++}
++
++void release() {
++  s.worker.stop();
++  s.art_now.release(); s.art_old.release();
++  s.compose.release(); s.frost_a.release(); s.frost_b.release();
++  if (s.black) glDeleteTextures(1, &s.black);
++  if (s.backdrop) glDeleteProgram(s.backdrop);
++  if (s.effects) glDeleteProgram(s.effects);
++  if (s.blur) glDeleteProgram(s.blur);
++  if (s.copy) glDeleteProgram(s.copy);
++  if (s.vao) glDeleteVertexArrays(1, &s.vao);
++  s.black = s.backdrop = s.effects = s.blur = s.copy = s.vao = 0;
++  s.ready = false;
++}
++
++void begin_frame() {
++  const double now = now_seconds();
++  const float dt = static_cast<float>(std::clamp(now - s.last, 0.0, 0.1));
++  s.last = now;
++  if (s.motion) s.time += dt;
++  read_debug_flags(now);
++  double mark = 0;
++  if (s.dbg_timing) { glFinish(); mark = now_seconds(); }
++
++  adopt_art(s.worker.take());
++  if (s.art_now.sharp && s.art_now.alpha < 1) s.art_now.alpha = std::min(1.0f, s.art_now.alpha + dt / s.art_fade_s);
++  if (s.art_now.alpha >= 1 && s.art_old.sharp) s.art_old.release();
++
++  s.base0.step(dt, 4); s.base1.step(dt, 4);
++  s.tint_a.step(dt, 3); s.tint_b.step(dt, 3);
++  s.halo_color.step(dt, 8);
++  s.aurora.step(dt, 3); s.art_blur.step(dt, 6); s.art_dim.step(dt, 6);
++  for (Spring* sp : {&s.halo_x, &s.halo_y, &s.halo_w, &s.halo_h}) sp->step(dt, 20);
++  s.halo_on.step(dt, 12);
++  s.frost_mix.step(dt, s.frost_speed);
++
++  use_vao();
++  glDisable(GL_BLEND); glDisable(GL_DEPTH_TEST); glDisable(GL_SCISSOR_TEST);
++
++  // Frost: blur the last composed frame once, when a dialog asks for it.
++  if (s.frost_wanted) {
++    blit_texture(s.compose.tex, s.compose.w, s.compose.h, s.frost_a);
++    blur_in_place(s.frost_a, s.frost_b, 4);
++    s.frost_wanted = false;
++    s.frost_has = true;
++  }
++
++  glBindFramebuffer(GL_FRAMEBUFFER, target_fbo());
++  glViewport(0, 0, s.width, s.height);
++  if (s.dbg_nobackdrop) {
++    glClearColor(0.05f, 0.047f, 0.086f, 1.0f);
++    glClear(GL_COLOR_BUFFER_BIT);
++    s.mark = gpu_mark(mark, s.t_backdrop);
++    glActiveTexture(GL_TEXTURE0);
++    return;
++  }
++  const GLuint p = s.backdrop;
++  glUseProgram(p);
++  glUniform2f(glGetUniformLocation(p, "res"), float(s.width), float(s.height));
++  glUniform1f(glGetUniformLocation(p, "time"), float(s.time));
++  glUniform1f(glGetUniformLocation(p, "motion"), s.motion ? 1.0f : 0.0f);
++  set_uniform3(p, "base0", s.base0); set_uniform3(p, "base1", s.base1);
++  set_uniform3(p, "tint_a", s.tint_a); set_uniform3(p, "tint_b", s.tint_b);
++  glUniform1f(glGetUniformLocation(p, "aurora"), s.dbg_noaurora ? 0.0f : s.aurora.x);
++
++  const Art* arts[2] = {&s.art_now, &s.art_old};
++  const char* sharp_names[2] = {"art_sharp0", "art_sharp1"};
++  const char* blur_names[2] = {"art_blur0", "art_blur1"};
++  const char* size_names[2] = {"art_size0", "art_size1"};
++  const char* look_names[2] = {"art0", "art1"};
++  for (int i = 0; i < 2; ++i) {
++    const Art& a = *arts[i];
++    glActiveTexture(GL_TEXTURE0 + 2 * i);
++    glBindTexture(GL_TEXTURE_2D, a.sharp ? a.sharp : s.black);
++    glUniform1i(glGetUniformLocation(p, sharp_names[i]), 2 * i);
++    glActiveTexture(GL_TEXTURE1 + 2 * i);
++    glBindTexture(GL_TEXTURE_2D, a.sharp ? a.blurred.tex : s.black);
++    glUniform1i(glGetUniformLocation(p, blur_names[i]), 2 * i + 1);
++    glUniform2f(glGetUniformLocation(p, size_names[i]), float(std::max(a.w, 1)), float(std::max(a.h, 1)));
++    const float alpha = i == 0 ? smooth01(a.alpha) : 1.0f;
++    glUniform4f(glGetUniformLocation(p, look_names[i]), alpha, s.art_blur.x, s.art_dim.x, a.sharp && !s.dbg_noart ? 1.0f : 0.0f);
++  }
++  // Drift: a slow 30 s breath of zoom with a small pan.
++  const float t = static_cast<float>(s.time);
++  const float zoom = 1.035f + 0.035f * (0.5f - 0.5f * std::cos(t * 6.28318f / 30.0f));
++  glUniform3f(glGetUniformLocation(p, "drift"), zoom, 0.012f * std::sin(t * 0.13f), 0.008f * std::sin(t * 0.09f + 1.3f));
++
++  const float breath = 0.86f + 0.14f * std::sin(t * 6.28318f / 2.4f);
++  glUniform4f(glGetUniformLocation(p, "halo"), s.halo_x.x, s.halo_y.x, s.halo_w.x, s.halo_h.x);
++  glUniform4f(glGetUniformLocation(p, "halo_color"), s.halo_color.c[0].x, s.halo_color.c[1].x, s.halo_color.c[2].x,
++              s.dbg_nohalo ? 0.0f : s.halo_on.x * s.halo_strength * (s.motion ? breath : 1.0f));
++  glUniform1f(glGetUniformLocation(p, "halo_radius"), s.halo_radius);
++  glUniform1f(glGetUniformLocation(p, "halo_spread"), s.halo_spread);
++
++  glActiveTexture(GL_TEXTURE4);
++  glBindTexture(GL_TEXTURE_2D, s.frost_has ? s.frost_a.tex : s.black);
++  glUniform1i(glGetUniformLocation(p, "frost"), 4);
++  glUniform1f(glGetUniformLocation(p, "frost_mix"), s.frost_has ? s.frost_mix.x : 0.0f);
++  glUniform1f(glGetUniformLocation(p, "vignette"), 0.38f);
++  glDrawArrays(GL_TRIANGLES, 0, 3);
++  if (s.frost_has && s.frost_mix.target == 0 && s.frost_mix.x < 0.001f) s.frost_has = false;
++
++  s.mark = gpu_mark(mark, s.t_backdrop);
++  // Leave the compose target bound for the UI draw, texture unit 0 active.
++  glActiveTexture(GL_TEXTURE0);
++  glViewport(0, 0, s.width, s.height);
++}
++
++void after_ui() {
++  if (s.dbg_timing) s.mark = gpu_mark(s.mark, s.t_ui);
++  const double now = now_seconds();
++  float sweep_t = -1, burst_t = -1;
++  if (s.sweep_start >= 0) {
++    sweep_t = static_cast<float>((now - s.sweep_start) / s.sweep_len);
++    if (sweep_t > 1) { s.sweep_start = -1; sweep_t = -1; }
++  }
++  if (s.burst_start >= 0) {
++    burst_t = static_cast<float>(now - s.burst_start);
++    if (burst_t > 1.3f) { s.burst_start = -1; burst_t = -1; }
++  }
++  if (sweep_t < 0 && burst_t < 0) return;
++  use_vao();
++  glBindFramebuffer(GL_FRAMEBUFFER, target_fbo());
++  glViewport(0, 0, s.width, s.height);
++  glEnable(GL_BLEND);
++  glBlendFunc(GL_ONE, GL_ONE);
++  const GLuint p = s.effects;
++  glUseProgram(p);
++  glUniform2f(glGetUniformLocation(p, "res"), float(s.width), float(s.height));
++  glUniform4f(glGetUniformLocation(p, "sweep_rect"), s.sweep_x, s.sweep_y, s.sweep_w, s.sweep_h);
++  glUniform1f(glGetUniformLocation(p, "sweep_radius"), s.sweep_r);
++  glUniform1f(glGetUniformLocation(p, "sweep_t"), sweep_t);
++  glUniform3f(glGetUniformLocation(p, "burst_color"), ((s.burst_rgb >> 16) & 255) / 255.0f,
++              ((s.burst_rgb >> 8) & 255) / 255.0f, (s.burst_rgb & 255) / 255.0f);
++  glUniform2f(glGetUniformLocation(p, "burst_at"), s.burst_x, s.burst_y);
++  glUniform1f(glGetUniformLocation(p, "burst_t"), burst_t);
++  glUniform1f(glGetUniformLocation(p, "burst_seed"), s.burst_seed);
++  glDrawArrays(GL_TRIANGLES, 0, 3);
++  glDisable(GL_BLEND);
++  if (s.dbg_timing) s.mark = gpu_mark(s.mark, s.t_fx);
++}
++
++void finish(int sw, int sh) {
++  if (s.dbg_timing) {
++    s.t_frames++;
++    const double now = now_seconds();
++    if (now >= s.dbg_next_report) {
++      if (s.t_frames > 1)
++        logf("[stage] ms/frame over %d: backdrop %.2f ui %.2f fx %.2f finish %.2f%s%s%s%s%s", s.t_frames,
++             1000 * s.t_backdrop / s.t_frames, 1000 * s.t_ui / s.t_frames, 1000 * s.t_fx / s.t_frames,
++             1000 * s.t_finish / s.t_frames, s.dbg_direct ? " direct" : "", s.dbg_blit ? " blit" : "",
++             s.dbg_noaurora ? " noaurora" : "", s.dbg_noart ? " noart" : "", s.dbg_nobackdrop ? " nobackdrop" : "");
++      s.t_backdrop = s.t_ui = s.t_fx = s.t_finish = 0;
++      s.t_frames = 0;
++      s.dbg_next_report = now + 3.0;
++    }
++  }
++  if (s.dbg_direct) return;
++  if (!s.dbg_blit) {
++    const float scale = std::min(float(sw) / s.width, float(sh) / s.height);
++    const int vw = int(s.width * scale), vh = int(s.height * scale);
++    const int x = (sw - vw) / 2, y = (sh - vh) / 2;
++    glBindFramebuffer(GL_FRAMEBUFFER, 0);
++    if (vw != sw || vh != sh) {
++      glViewport(0, 0, sw, sh);
++      glClearColor(0, 0, 0, 1);
++      glClear(GL_COLOR_BUFFER_BIT);
++    }
++    draw_texture(s.compose.tex, 0, x, y, vw, vh, 0.0f);
++    glBindFramebuffer(GL_FRAMEBUFFER, 0);
++    if (s.dbg_timing) s.mark = gpu_mark(s.mark, s.t_finish);
++    return;
++  }
++  // Debug only ("blit" in dev/stage.txt): the blit path, for comparing drivers.
++  glBindFramebuffer(GL_READ_FRAMEBUFFER, s.compose.fbo);
++  glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
++  if (sw == s.width && sh == s.height) {
++    glBlitFramebuffer(0, 0, s.width, s.height, 0, 0, sw, sh, GL_COLOR_BUFFER_BIT, GL_NEAREST);
++  } else {
++    glViewport(0, 0, sw, sh);
++    glClearColor(0, 0, 0, 1);
++    glClear(GL_COLOR_BUFFER_BIT);
++    const float scale = std::min(float(sw) / s.width, float(sh) / s.height);
++    const int vw = int(s.width * scale), vh = int(s.height * scale);
++    const int x = (sw - vw) / 2, y = (sh - vh) / 2;
++    glBlitFramebuffer(0, 0, s.width, s.height, x, y, x + vw, y + vh, GL_COLOR_BUFFER_BIT, GL_LINEAR);
++  }
++  glBindFramebuffer(GL_FRAMEBUFFER, 0);
++  if (s.dbg_timing) s.mark = gpu_mark(s.mark, s.t_finish);
++}
++
++void set_log(void (*log)(const char* line)) { g_log = log; }
++
++bool read_composed(std::vector<std::uint32_t>& pixels, int& width, int& height) {
++  if (!s.ready) return false;
++  width = s.width; height = s.height;
++  std::vector<unsigned char> rgba(static_cast<std::size_t>(width) * height * 4);
++  glBindFramebuffer(GL_READ_FRAMEBUFFER, s.compose.fbo);
++  glPixelStorei(GL_PACK_ALIGNMENT, 4);
++  glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
++  glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
++  pixels.resize(static_cast<std::size_t>(width) * height);
++  for (int y = 0; y < height; ++y) {
++    const unsigned char* row = rgba.data() + static_cast<std::size_t>(height - 1 - y) * width * 4;
++    for (int x = 0; x < width; ++x) {
++      const unsigned char* p = row + x * 4;
++      pixels[static_cast<std::size_t>(y) * width + x] = 0xFF000000u | (p[0] << 16) | (p[1] << 8) | p[2];
++    }
++  }
++  return glGetError() == GL_NO_ERROR;
++}
++
++} // namespace stage
++
++// ---------------------------------------------------------------------------------------------
++// JS: __ps5ReactNative.stage
++// ---------------------------------------------------------------------------------------------
++
++namespace {
++
++double arg_number(JSContext* ctx, int argc, JSValueConst* argv, int i, double fallback) {
++  double value = fallback;
++  if (i < argc && !JS_IsUndefined(argv[i]) && !JS_IsNull(argv[i])) JS_ToFloat64(ctx, &value, argv[i]);
++  return value;
++}
++
++std::uint32_t arg_rgb(JSContext* ctx, int argc, JSValueConst* argv, int i, std::uint32_t fallback) {
++  return static_cast<std::uint32_t>(arg_number(ctx, argc, argv, i, fallback)) & 0xFFFFFFu;
++}
++
++JSValue js_available(JSContext* ctx, JSValueConst, int, JSValueConst*) { return JS_NewBool(ctx, s.ready); }
++
++// setBase(rgb0, rgb1, snap?)
++JSValue js_set_base(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
++  const std::uint32_t a = arg_rgb(ctx, argc, argv, 0, 0x0d0c16), b = arg_rgb(ctx, argc, argv, 1, 0x1a1530);
++  if (arg_number(ctx, argc, argv, 2, 0)) { s.base0.snap(a); s.base1.snap(b); }
++  else { s.base0.target(a); s.base1.target(b); }
++  return JS_UNDEFINED;
++}
++
++// setTint(rgbA, rgbB, aurora 0..1, snap?)
++JSValue js_set_tint(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
++  const std::uint32_t a = arg_rgb(ctx, argc, argv, 0, 0x8466ff), b = arg_rgb(ctx, argc, argv, 1, a);
++  const float strength = static_cast<float>(std::clamp(arg_number(ctx, argc, argv, 2, s.aurora.target), 0.0, 1.0));
++  if (arg_number(ctx, argc, argv, 3, 0)) { s.tint_a.snap(a); s.tint_b.snap(b); s.aurora.snap(strength); }
++  else { s.tint_a.target(a); s.tint_b.target(b); s.aurora.target = strength; }
++  return JS_UNDEFINED;
++}
++
++// setArt(path or "", fadeMs, blur 0..1, dim 0..1)
++JSValue js_set_art(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
++  if (!s.ready) return JS_FALSE;
++  const char* path = argc > 0 && JS_IsString(argv[0]) ? JS_ToCString(ctx, argv[0]) : nullptr;
++  const std::string next = path ? path : "";
++  if (path) JS_FreeCString(ctx, path);
++  s.art_fade_s = static_cast<float>(std::clamp(arg_number(ctx, argc, argv, 1, 600), 0.0, 5000.0) / 1000.0);
++  s.art_blur.target = static_cast<float>(std::clamp(arg_number(ctx, argc, argv, 2, s.art_blur.target), 0.0, 1.0));
++  s.art_dim.target = static_cast<float>(std::clamp(arg_number(ctx, argc, argv, 3, s.art_dim.target), 0.0, 1.0));
++  if (next == s.art_path) return JS_TRUE;
++  s.art_path = next;
++  ++s.art_serial;
++  if (next.empty()) {
++    // No art: the gradient and aurora show on their own (no fade-out for "none").
++    s.art_old.release();
++    s.art_now.release();
++    return JS_TRUE;
++  }
++  s.worker.request(next, s.art_serial);
++  return JS_TRUE;
++}
++
++// halo(x, y, w, h, radius, rgb, strength) in render px; halo() hides it.
++JSValue js_halo(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
++  if (argc < 4) { s.halo_on.target = 0; return JS_UNDEFINED; }
++  const float x = float(arg_number(ctx, argc, argv, 0, 0)), y = float(arg_number(ctx, argc, argv, 1, 0));
++  const float w = float(arg_number(ctx, argc, argv, 2, 0)), h = float(arg_number(ctx, argc, argv, 3, 0));
++  const bool first = s.halo_on.x < 0.01f;
++  if (first) { s.halo_x.snap(x); s.halo_y.snap(y); s.halo_w.snap(w); s.halo_h.snap(h); }
++  else { s.halo_x.target = x; s.halo_y.target = y; s.halo_w.target = w; s.halo_h.target = h; }
++  s.halo_radius = float(arg_number(ctx, argc, argv, 4, s.halo_radius));
++  if (argc > 5) s.halo_color.target(arg_rgb(ctx, argc, argv, 5, 0x8466ff));
++  s.halo_strength = float(std::clamp(arg_number(ctx, argc, argv, 6, s.halo_strength), 0.0, 1.5));
++  s.halo_spread = float(std::clamp(arg_number(ctx, argc, argv, 7, s.halo_spread), 4.0, 120.0));
++  s.halo_on.target = 1;
++  return JS_UNDEFINED;
++}
++
++// sweep(x, y, w, h, radius, ms)
++JSValue js_sweep(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
++  if (!s.motion || argc < 4) return JS_UNDEFINED;
++  s.sweep_x = float(arg_number(ctx, argc, argv, 0, 0)); s.sweep_y = float(arg_number(ctx, argc, argv, 1, 0));
++  s.sweep_w = float(arg_number(ctx, argc, argv, 2, 0)); s.sweep_h = float(arg_number(ctx, argc, argv, 3, 0));
++  s.sweep_r = float(arg_number(ctx, argc, argv, 4, 0));
++  s.sweep_len = float(std::clamp(arg_number(ctx, argc, argv, 5, 700), 100.0, 4000.0) / 1000.0);
++  s.sweep_start = now_seconds();
++  return JS_UNDEFINED;
++}
++
++// burst(x, y, rgb)
++JSValue js_burst(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
++  if (!s.motion || argc < 2) return JS_UNDEFINED;
++  s.burst_x = float(arg_number(ctx, argc, argv, 0, 0)); s.burst_y = float(arg_number(ctx, argc, argv, 1, 0));
++  s.burst_rgb = arg_rgb(ctx, argc, argv, 2, 0xffffff);
++  s.burst_seed = float(std::fmod(now_seconds() * 7.13, 97.0));
++  s.burst_start = now_seconds();
++  return JS_UNDEFINED;
++}
++
++// frost(on, speed)
++JSValue js_frost(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
++  const bool on = argc > 0 && JS_ToBool(ctx, argv[0]) > 0;
++  s.frost_speed = float(std::clamp(arg_number(ctx, argc, argv, 1, 14), 2.0, 60.0));
++  if (on) { s.frost_wanted = true; s.frost_mix.snap(0); s.frost_mix.target = 1; }
++  else s.frost_mix.target = 0;
++  return JS_UNDEFINED;
++}
++
++// setMotion(on): off stops drift, aurora flow, breathing, sweeps and bursts.
++JSValue js_set_motion(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
++  s.motion = !(argc > 0 && JS_ToBool(ctx, argv[0]) == 0);
++  return JS_UNDEFINED;
++}
++
++} // namespace
++
++JSValue ps5_react_stage_api(JSContext* ctx) {
++  JSValue out = JS_NewObject(ctx);
++  JS_SetPropertyStr(ctx, out, "available", JS_NewCFunction(ctx, js_available, "available", 0));
++  JS_SetPropertyStr(ctx, out, "setBase", JS_NewCFunction(ctx, js_set_base, "setBase", 3));
++  JS_SetPropertyStr(ctx, out, "setTint", JS_NewCFunction(ctx, js_set_tint, "setTint", 4));
++  JS_SetPropertyStr(ctx, out, "setArt", JS_NewCFunction(ctx, js_set_art, "setArt", 4));
++  JS_SetPropertyStr(ctx, out, "halo", JS_NewCFunction(ctx, js_halo, "halo", 8));
++  JS_SetPropertyStr(ctx, out, "sweep", JS_NewCFunction(ctx, js_sweep, "sweep", 6));
++  JS_SetPropertyStr(ctx, out, "burst", JS_NewCFunction(ctx, js_burst, "burst", 3));
++  JS_SetPropertyStr(ctx, out, "frost", JS_NewCFunction(ctx, js_frost, "frost", 2));
++  JS_SetPropertyStr(ctx, out, "setMotion", JS_NewCFunction(ctx, js_set_motion, "setMotion", 1));
++  return out;
++}
+diff --git a/native/shared/stage_fx.hpp b/native/shared/stage_fx.hpp
+new file mode 100644
+index 0000000..f11ce90
+--- /dev/null
++++ b/native/shared/stage_fx.hpp
+@@ -0,0 +1,41 @@
++// Copyright (C) 2026 theghostonline
++// SPDX-License-Identifier: GPL-3.0-or-later
++// Part of PS5 React (half144); additional attribution term: see LICENSE-ATTRIBUTION.
++#pragma once
++
++// The stage: GPU layers under and over a PS5 React UI, for apps with "stage": true in app.json.
++//
++// Each frame is composed off screen at render size, bottom to top:
++//   backdrop  brand gradient, the focused item's art (cover, blurred to taste, slowly drifting,
++//             cross-faded on change), an aurora in two tint colours, a halo behind the focused card,
++//             the frosted copy of the last frame while a dialog is up, a vignette and dither;
++//   UI        the software framebuffer, premultiplied, blended over (needs er_set_root_clear);
++//   effects   additive: a sheen across a card, a burst of sparks;
++// then blitted to the window. Everything animates on the GPU, so the software renderer repaints
++// only what the UI changes. All calls run on the GL thread (the host's frame loop, where JS runs).
++
++#include <cstdint>
++#include <vector>
++
++namespace stage {
++// Compiles the shaders and makes the compose target. False leaves the stage off (and the app's
++// framebuffer opaque): the host then presents as usual.
++bool init(int width, int height);
++void release();
++bool ready();
++
++// GlPresenter::present calls these around its UI draw when ready().
++void begin_frame();               // binds the compose target and draws the backdrop
++void after_ui();                  // effects pass, still on the compose target
++void finish(int surface_width, int surface_height);  // compose target to the window (letterboxed)
++
++// Where the stage's own lines go (PS5: the kernel log). Set by the host before init.
++void set_log(void (*log)(const char* line));
++
++// The last composed frame as 0xAARRGGBB rows, top first (screenshots). False when not ready.
++bool read_composed(std::vector<std::uint32_t>& pixels, int& width, int& height);
++} // namespace stage
++
++struct JSContext;
++#include "quickjs.h"
++JSValue ps5_react_stage_api(JSContext* ctx);
+diff --git a/native/shared/text_shaper.cpp b/native/shared/text_shaper.cpp
+index ad87ca9..9b9bc0a 100644
+--- a/native/shared/text_shaper.cpp
++++ b/native/shared/text_shaper.cpp
+@@ -30,7 +30,7 @@ constexpr std::size_t kGlyphCacheBytes = 4u << 20;
+ // about 1 KB each for a typical label.
+ constexpr std::size_t kLayoutCacheEntries = 128;
+ 
+-enum class Script : std::uint8_t { kOther, kHan, kKana, kDevanagari, kBengali, kArabic };
++enum class Script : std::uint8_t { kOther, kHan, kKana, kDevanagari, kBengali, kArabic, kSymbol };
+ 
+ struct FaceSpec {
+   const char* file;
+@@ -47,6 +47,9 @@ constexpr FaceSpec kFaces[] = {
+     {"NotoSansDevanagari-Regular.ttf", Script::kDevanagari, 1000, 450, true},
+     {"NotoSansBengali-Regular.ttf", Script::kBengali, 1000, 450, true},
+     {"NotoSansArabic-Regular.ttf", Script::kArabic, 1050, 500, true},
++    // Monochrome emoji and pictographic symbols (catalog and stream labels use them freely).
++    {"NotoEmoji-Regular.ttf", Script::kSymbol, 950, 250, false},
++    {"NotoSansSymbols2-Regular.ttf", Script::kSymbol, 950, 250, false},
+ };
+ constexpr int kFaceCount = sizeof kFaces / sizeof kFaces[0];
+ constexpr int kJapanese = 0, kChinese = 1;
+@@ -101,6 +104,10 @@ std::uint32_t next_codepoint(const char* text, std::size_t length, std::size_t&
+ }
+ 
+ Script script_of(std::uint32_t c) {
++  if ((c >= 0x2190 && c <= 0x21FF) || (c >= 0x2300 && c <= 0x23FF) || (c >= 0x2460 && c <= 0x24FF) ||
++      (c >= 0x25A0 && c <= 0x27BF) || (c >= 0x2900 && c <= 0x297F) || (c >= 0x2B00 && c <= 0x2BFF) ||
++      (c >= 0x1F000 && c <= 0x1FAFF) || c == 0x203C || c == 0x2049 || c == 0x2139 || c == 0x3030 || c == 0x303D)
++    return Script::kSymbol;
+   if ((c >= 0x0900 && c <= 0x0963) || (c >= 0x0966 && c <= 0x097F) || (c >= 0xA8E0 && c <= 0xA8FF) ||
+       (c >= 0x1CD0 && c <= 0x1CFF))
+     return Script::kDevanagari;
+diff --git a/patches/embeddedReact-software-alpha.patch b/patches/embeddedReact-software-alpha.patch
+new file mode 100644
+index 0000000..dfe17d3
+--- /dev/null
++++ b/patches/embeddedReact-software-alpha.patch
+@@ -0,0 +1,226 @@
++Embedded React: an optional transparent root for hosts that composite the framebuffer.
++
++Modified from Embedded React (Apache-2.0, Copyright 2026 Cory Lamming) at the
++revision pinned in dependencies.lock.json, after the patches listed before this
++one there. Changed files: engine/include/native_renderer.h,
++engine/include/er_scene.h, engine/core/renderer_internal.h,
++engine/core/native_renderer.c, engine/scene/compositor.c and
++backends/software/renderer_backend.c.
++
++The software framebuffer was always opaque: every blend forced the result alpha
++to 0xFF. Blends now composite the destination alpha as well (a + da * (1 - sa)),
++which gives the same bits over an opaque destination, so apps that never clear
++to transparent are unchanged. er_set_root_clear(true) makes the root wipe each
++region it repaints to transparent pixels (a new optional backend clear_rect,
++clipped to the damage rect, band and slice like a fill) before it paints, so a
++host can draw layers of its own under the UI and blend the framebuffer over
++them as premultiplied alpha.
++
++diff --git a/backends/software/renderer_backend.c b/backends/software/renderer_backend.c
++--- a/backends/software/renderer_backend.c
+++++ b/backends/software/renderer_backend.c
++@@ -60,26 +60,30 @@
++  * @brief Composites one premultiplied-ARGB source pixel over an opaque destination pixel (Porter-Duff
++  *        source-over).
++  *
++- * The framebuffer is kept opaque, so only the color channels are blended and the result alpha stays 0xFF.
+++ * The destination alpha is composited too (a + da * (1 - sa)), so a framebuffer cleared to transparent
+++ * keeps premultiplied coverage for a host compositor. Over an opaque destination this is exactly 0xFF,
+++ * so an opaque framebuffer gets the same bits as before.
++  *
++- * @param[in] dst  Destination pixel (opaque ARGB8888).
+++ * @param[in] dst  Destination pixel (premultiplied ARGB8888).
++  * @param[in] sa   Source alpha (premultiply coverage).
++  * @param[in] sr   Premultiplied source red.
++  * @param[in] sg   Premultiplied source green.
++  * @param[in] sb   Premultiplied source blue.
++  *
++- * @return The blended opaque ARGB8888 pixel.
+++ * @return The blended premultiplied ARGB8888 pixel.
++  */
++ static inline uint32_t over_premul(uint32_t dst, uint32_t sa, uint32_t sr, uint32_t sg, uint32_t sb)
++ {
++     const uint32_t inv = 255U - sa;
+++    const uint32_t da = dst >> 24;
++     const uint32_t dr = (dst >> 16) & 0xFFU;
++     const uint32_t dg = (dst >> 8) & 0xFFU;
++     const uint32_t db = dst & 0xFFU;
+++    const uint32_t a = sa + div255(da * inv);
++     const uint32_t r = sr + div255(dr * inv);
++     const uint32_t g = sg + div255(dg * inv);
++     const uint32_t b = sb + div255(db * inv);
++-    return 0xFF000000U | (r << 16) | (g << 8) | b;
+++    return (a << 24) | (r << 16) | (g << 8) | b;
++ }
++ 
++ /**
++@@ -127,13 +131,14 @@
++     return _mm256_packus_epi16(lo, hi);
++ }
++ 
++-/** @brief over_premul() of eight premultiplied sources onto eight destinations; alpha comes out 0xFF. */
+++/** @brief over_premul() of eight premultiplied sources onto eight destinations, alpha included (0xFF over an
+++ *         opaque destination, as before). */
++ static inline __m256i over8(__m256i s, __m256i d)
++ {
++     const __m256i full = _mm256_set1_epi16(255);
++     const __m256i inv_lo = _mm256_sub_epi16(full, alpha16(s, false));
++     const __m256i inv_hi = _mm256_sub_epi16(full, alpha16(s, true));
++-    return _mm256_or_si256(_mm256_add_epi8(s, scale8(d, inv_lo, inv_hi)), _mm256_set1_epi32((int)0xFF000000U));
+++    return _mm256_add_epi8(s, scale8(d, inv_lo, inv_hi));
++ }
++ 
++ /** @brief copy_rect_cb()'s row: opaque sources replace, transparent ones keep the destination. */
++@@ -395,6 +400,18 @@
++     }
++ }
++ 
+++/**
+++ * @brief Replaces a rect with transparent pixels (er_set_root_clear's repaint wipe).
+++ */
+++static void clear_rect_cb(int x, int y, int w, int h, void* ctx)
+++{
+++    SoftCtx* c = ctx;
+++    if (!clip_rect(&x, &y, &w, &h, NULL, NULL))
+++        return;
+++    for (int row = 0; row < h; row++)
+++        memset(c->fb + (size_t)(y + row) * c->fb_w + x, 0, (size_t)w * sizeof(uint32_t));
+++}
+++
++ bool er_software_backend_init(int fb_w, int fb_h)
++ {
++     if (fb_w <= 0 || fb_h <= 0)
++@@ -418,6 +435,7 @@
++     s_backend.band_begin = NULL;
++     s_backend.band_flush = NULL;
++     s_backend.move_rect = move_rect_cb;
+++    s_backend.clear_rect = clear_rect_cb;
++ 
++     embedded_renderer_set_backend(&s_backend);
++     return true;
++diff --git a/engine/core/native_renderer.c b/engine/core/native_renderer.c
++--- a/engine/core/native_renderer.c
+++++ b/engine/core/native_renderer.c
++@@ -509,7 +509,29 @@
++         ER_BLIT_PERF_BEGIN();
++         g_backend->fill_rect(argb, x, y - rc()->band_oy, w, h, g_backend->ctx);
++         ER_BLIT_PERF_END(w, h);
+++    }
+++}
+++
+++void er_blit_clear(int x, int y, int w, int h)
+++{
+++    if (!g_backend || !g_backend->clear_rect || rc()->scratch_buf)
+++        return;
+++    if (!apply_clip(&x, &y, &w, &h))
+++        return;
+++    if (rc()->band_h > 0)
+++    {
+++        const int top = rc()->band_oy, bot = rc()->band_oy + rc()->band_h;
+++        if (y < top)
+++        {
+++            h -= top - y;
+++            y = top;
+++        }
+++        if (y + h > bot)
+++            h = bot - y;
+++        if (h <= 0)
+++            return;
++     }
+++    g_backend->clear_rect(x, y - rc()->band_oy, w, h, g_backend->ctx);
++ }
++ 
++ void er_blit_copy(const void* src, int stride, int x, int y, int w, int h)
++diff --git a/engine/core/renderer_internal.h b/engine/core/renderer_internal.h
++--- a/engine/core/renderer_internal.h
+++++ b/engine/core/renderer_internal.h
++@@ -263,6 +263,13 @@
++ void er_blit_fill(uint32_t argb, int x, int y, int w, int h);
++ 
++ /**
+++ * @brief Replaces a rectangle with transparent pixels via the active backend (clipped like a fill).
+++ *
+++ * A no-op when the backend has no clear_rect or a scratch capture is active.
+++ */
+++void er_blit_clear(int x, int y, int w, int h);
+++
+++/**
++  * @brief Copies a region of pixels from a source buffer via the active backend.
++  *
++  * @param[in] src     Pointer to the source pixel buffer (ARGB8888, premultiplied).
++diff --git a/engine/include/er_scene.h b/engine/include/er_scene.h
++--- a/engine/include/er_scene.h
+++++ b/engine/include/er_scene.h
++@@ -1614,6 +1614,17 @@
++     bool er_get_dirty_rect(ERRect* out);
++ 
++     /**
+++     * @brief Makes the root clear each region it repaints to transparent (0x00000000) before painting.
+++     *
+++     * Off by default (the root paints its background, the framebuffer stays opaque). On, the
+++     * framebuffer carries premultiplied alpha wherever the scene leaves the root uncovered, for a
+++     * host that composites it over layers of its own. Needs a backend with clear_rect.
+++     *
+++     * @param[in] on  true to clear the root's repaint regions to transparent.
+++     */
+++    void er_set_root_clear(bool on);
+++
+++    /**
++      * @brief Returns the disjoint rectangles actually repainted by the last er_commit() that painted.
++      *
++      * The engine tracks damage as a small set of pairwise-disjoint rects rather than one bounding
++diff --git a/engine/include/native_renderer.h b/engine/include/native_renderer.h
++--- a/engine/include/native_renderer.h
+++++ b/engine/include/native_renderer.h
++@@ -120,6 +120,17 @@
++ 
++         /** @brief Move a framebuffer rect to another position in the framebuffer (overlap allowed). */
++         void (*move_rect)(int src_x, int src_y, int w, int h, int dst_x, int dst_y, void* ctx);
+++
+++        /*------------------------------------------------------------------------------------------------
+++         - Transparent clear (optional). Writes fully transparent pixels (0x00000000) over the rect,
+++           replacing whatever was there. Used only when er_set_root_clear(true) is on: the root then
+++           clears each region it repaints instead of painting an opaque background, so a host can
+++           composite the framebuffer (premultiplied alpha) over its own layers. Coordinates match
+++           fill_rect. Leave NULL when the framebuffer is always opaque.
+++         ------------------------------------------------------------------------------------------------*/
+++
+++        /** @brief Replace the rect with transparent pixels. */
+++        void (*clear_rect)(int x, int y, int w, int h, void* ctx);
++     } EmbeddedRenderBackend;
++ 
++     /**
++diff --git a/engine/scene/compositor.c b/engine/scene/compositor.c
++--- a/engine/scene/compositor.c
+++++ b/engine/scene/compositor.c
++@@ -167,6 +167,7 @@
++ static uint16_t s_free_count = 0;            /**< Number of entries currently in s_free_list. */
++ static uint32_t s_node_serial = 0;           /**< Next ERNode::serial; er_reset keeps counting. Wraps after 2^32. */
++ static uint16_t s_root_tag = ER_INVALID_TAG;
+++static bool s_root_clear = false; /**< er_set_root_clear(): the root clears its repaint regions to transparent. */
++ static uint64_t s_now_ms = 0;
++ static uint16_t s_focused_input_tag = ER_INVALID_TAG; /**< Currently focused TextInput node. */
++ static uint8_t s_last_cursor_phase = 2U; /**< Last cursor blink phase (0/1) seen by er_commit; 2 = unknown. */
++@@ -2744,6 +2745,10 @@
++ 
++     if (should_render)
++     {
+++        /* Transparent root: wipe the region it repaints (clipped to the active damage rect, band and
+++         * slice like any fill) so nothing from the last frame shows through, then paint as usual. */
+++        if (s_root_clear && n->tag == s_root_tag)
+++            er_blit_clear(px, py, w, h);
++         switch (n->type)
++         {
++             case ER_NODE_VIEW:
++@@ -3164,6 +3169,11 @@
++     return er_get_node(s_root_tag);
++ }
++ 
+++void er_set_root_clear(bool on)
+++{
+++    s_root_clear = on;
+++}
+++
++ int er_node_in_use_count(void)
++ {
++     int n = 0;
+diff --git a/runtime/js/focus/index.js b/runtime/js/focus/index.js
+index 1c39325..d8ea6cd 100644
+--- a/runtime/js/focus/index.js
++++ b/runtime/js/focus/index.js
+@@ -3,6 +3,8 @@
+ // Additional attribution term: see LICENSE-ATTRIBUTION.
+ // D-pad focus over Embedded React host components; see docs/NAVIGATION.md.
+ import {createFocusable} from './focusable.js';
++import {manager} from './runtime.js';
++import {screenRect} from './frames.js';
+ 
+ export {useFocusable, useIsFocused} from './focusable.js';
+ export {FocusScope, useFocus, useNavigationEvents} from './scope.js';
+@@ -10,5 +12,15 @@ export {ScrollView} from './scroll.js';
+ export {VirtualList} from './virtual-list.js';
+ export {Image} from './image.js';
+ 
++/**
++ * The focused element's rectangle on screen, through its scrolling ancestors, or null. Units are the
++ * engine's layout units (render pixels). For effects that follow focus, such as Stage.halo.
++ * @returns {{x: number, y: number, width: number, height: number} | null}
++ */
++export function focusedRect() {
++  const node = manager.focused;
++  return node ? screenRect(node) : null;
++}
++
+ export const View = createFocusable('View');
+ export const Pressable = createFocusable('Pressable', true);
+diff --git a/runtime/js/focus/scroll-frame.js b/runtime/js/focus/scroll-frame.js
+index f24d456..6c82721 100644
+--- a/runtime/js/focus/scroll-frame.js
++++ b/runtime/js/focus/scroll-frame.js
+@@ -42,9 +42,16 @@ export function createFrame(parent) {
+       const {viewport, handle} = frame;
+       if (!viewport || handle == null) return;
+       const [fromX, fromY, maxX, maxY] = NativeUI.scrollTo(handle, NaN, NaN);
+-      const margin = Math.round(screen.width * MARGIN);
+-      const x = revealOffset(frame.x, rect.x - viewport.x, rect.width, viewport.width, maxX, margin);
+-      const y = anchor && !frame.props.horizontal
++      // `revealMargin` (logical px) overrides the margin; `revealAlign="start"` puts the focused
++      // element at the start of the viewport on the scroll axis, as TV rails do, instead of moving least.
++      const margin = Math.round(screen.width * (frame.props.revealMargin != null ? frame.props.revealMargin / 1280 : MARGIN));
++      const alignStart = frame.props.revealAlign === 'start';
++      const x = alignStart && frame.props.horizontal
++        ? Math.min(Math.max(rect.x - viewport.x - margin, 0), maxX)
++        : revealOffset(frame.x, rect.x - viewport.x, rect.width, viewport.width, maxX, margin);
++      const y = alignStart && !frame.props.horizontal
++        ? Math.min(Math.max((anchor ? anchor.y : rect.y) - viewport.y - margin, 0), maxY)
++        : anchor && !frame.props.horizontal
+         ? anchorOffset(frame.y, rect.y - viewport.y, rect.height, anchor.y - viewport.y, viewport.height, maxY, margin)
+         : revealOffset(frame.y, rect.y - viewport.y, rect.height, viewport.height, maxY, margin);
+       if (x === frame.x && y === frame.y) return;
+diff --git a/runtime/js/focus/scroll.js b/runtime/js/focus/scroll.js
+index e2371f7..9a87312 100644
+--- a/runtime/js/focus/scroll.js
++++ b/runtime/js/focus/scroll.js
+@@ -20,7 +20,7 @@ export const ScrollView = forwardRef((props, ref) => {
+   frame.props = props;
+   frame.forwardedRef = ref;
+   useLayoutEffect(() => () => frame.stop(), []);
+-  const {children, onScrollTarget, ...rest} = props;
++  const {children, onScrollTarget, revealAlign, revealMargin, ...rest} = props;
+   return createElement(HostScrollView, {...rest, ref: frame.ref, onLayout: frame.onLayout, onScroll: frame.onScroll},
+     createElement(FrameContext.Provider, {value: frame}, children));
+ });
+diff --git a/runtime/js/index.js b/runtime/js/index.js
+index 4cb51ae..e466b6a 100644
+--- a/runtime/js/index.js
++++ b/runtime/js/index.js
+@@ -9,11 +9,11 @@ export {AppRegistry, Animated, useAnimatedValue, Easing, LayoutAnimation, Svg, P
+   from 'embedded-react';
+ export const Text = inspectableText(EngineText);
+ export {View, Image, Pressable, ScrollView, VirtualList, FocusScope, useFocusable, useFocus, useIsFocused,
+-  useNavigationEvents} from './focus/index.js';
++  useNavigationEvents, focusedRect} from './focus/index.js';
+ export {motion, AnimatePresence, transitions} from './motion/index.js';
+ export {DownloadFormats} from './download-formats.js';
+ export {Platform, DeviceInfo, FileSystem, Notifications, Users, Controller, useGamepad, Linking, Power, Fonts, BackHandler,
+-  Http, Downloads, Archives, Packages, BrowserCapture, Sound} from './native.js';
++  Http, Downloads, Archives, Packages, BrowserCapture, Sound, Music, Stage, Crypto} from './native.js';
+ 
+ // Input protocol v1 compatibility: each direction is followed by its legacy action.
+ const legacyActions = {up: 'previous', left: 'previous', down: 'next', right: 'next'};
+diff --git a/runtime/js/native.js b/runtime/js/native.js
+index 19ebd7a..a6f70fa 100644
+--- a/runtime/js/native.js
++++ b/runtime/js/native.js
+@@ -78,6 +78,8 @@ export const FileSystem = {
+   /** Removes a file, or a directory with everything in it, without following symbolic links.
+    * Synchronous: meant for small app-owned trees. @param {string} path */
+   removeTree: path => host().fs.removeTree(path),
++  /** Hex SHA-256 of a file up to 256 MiB (synchronous). @param {string} path @returns {string} */
++  sha256: path => host().fs.sha256(path),
+   /** @param {string} from @param {string} to */
+   rename: (from, to) => host().fs.rename(from, to),
+   /** Sets a file's or directory's permission bits, such as 0o777. */
+@@ -154,14 +156,87 @@ export const Sound = {
+   /**
+    * Starts a sound and returns at once. A sound plays one voice at a time: while it still sounds,
+    * playing it again is skipped (so a held D-pad keeps ticking without stacking).
+-   * @param {string} name @param {{volume?: number, pan?: number}} [options] volume 0..1, pan -1..1
++   * @param {string} name @param {{volume?: number, pan?: number, pitch?: number}} [options] volume 0..1,
++   *   pan -1..1, pitch a playback-rate multiplier 0.25..4 (1 = as baked)
+    * @returns {boolean} whether it started; false without an audio output
+    */
+-  play: (name, {volume = 1, pan = 0} = {}) => host().sound.play(name, volume, pan),
++  play: (name, {volume = 1, pan = 0, pitch = 1} = {}) => host().sound.play(name, volume, pan, pitch),
+   /** Master volume for every sound, 0..1 (0 mutes). @param {number} volume */
+   setVolume: volume => host().sound.setVolume(volume),
+ };
+ 
++function hex(color) {
++  if (typeof color === 'number') return color & 0xffffff;
++  const match = /^#?([0-9a-f]{6})$/i.exec(String(color));
++  if (!match) throw new Error(`Stage: expected '#rrggbb' or 0xrrggbb, got '${color}'`);
++  return parseInt(match[1], 16);
++}
++
++/**
++ * GPU layers under and over the UI, for apps with "stage": true in app.json (native/shared/stage_fx.hpp).
++ * Rects are render pixels from the top left (logical px x 1.5 at 1920x1080). Every call is cheap and
++ * may run every frame; colours and the halo glide on springs.
++ */
++export const Stage = {
++  /** Whether the stage is running (false: the app presents a plain, opaque UI). @returns {boolean} */
++  available: () => !!host().stage && host().stage.available(),
++  /** The base gradient behind everything. @param {string|number} a @param {string|number} b */
++  setBase: (a, b, {snap = false} = {}) => host().stage.setBase(hex(a), hex(b), snap ? 1 : 0),
++  /**
++   * The aurora's two colours and strength (0..1).
++   * @param {string|number} a @param {string|number} [b] @param {{aurora?: number, snap?: boolean}} [options]
++   */
++  setTint: (a, b = a, {aurora, snap = false} = {}) => host().stage.setTint(hex(a), hex(b), aurora, snap ? 1 : 0),
++  /**
++   * Full-screen art behind the UI (cover), cross-faded on change; '' or null for none.
++   * @param {string|null} path an app path (/app0/..., /data/...) to a PNG or JPEG
++   * @param {{fadeMs?: number, blur?: number, dim?: number}} [options] blur and dim are 0..1
++   * @returns {boolean}
++   */
++  setArt: (path, {fadeMs = 600, blur, dim} = {}) => host().stage.setArt(path || '', fadeMs, blur, dim),
++  /**
++   * A soft glow behind a card; call with no rect to fade it out.
++   * @param {{x: number, y: number, w: number, h: number}} [rect]
++   * @param {{radius?: number, color?: string|number, strength?: number, spread?: number}} [options]
++   */
++  halo(rect, {radius = 24, color = 0x8466ff, strength = 0.55, spread = 26} = {}) {
++    if (!rect) return host().stage.halo();
++    return host().stage.halo(rect.x, rect.y, rect.w, rect.h, radius, hex(color), strength, spread);
++  },
++  /** A light sweep across a rounded rect. @param {{x,y,w,h}} rect @param {{radius?: number, ms?: number}} [options] */
++  sweep: (rect, {radius = 24, ms = 700} = {}) => host().stage.sweep(rect.x, rect.y, rect.w, rect.h, radius, ms),
++  /** A burst of sparks from a point. @param {number} x @param {number} y @param {string|number} [color] */
++  burst: (x, y, color = 0xffffff) => host().stage.burst(x, y, hex(color)),
++  /** Frosts a blurred copy of the current frame behind what draws next (dialogs). @param {boolean} on */
++  frost: (on, {speed = 14} = {}) => host().stage.frost(!!on, speed),
++  /** Off stops drift, flow, breathing, sweeps and bursts (Reduce motion). @param {boolean} on */
++  setMotion: on => host().stage.setMotion(!!on),
++};
++
++/**
++ * Background music: one looping OGG Vorbis file at 48 kHz, streamed on its own deck, separate from
++ * Sound's volume. Needs at least one imported sound (the audio output opens for those).
++ */
++export const Music = {
++  /**
++   * @param {string} path an app path to an .ogg (48 kHz) @param {{volume?: number, fadeMs?: number, loop?: boolean}} [options]
++   * @returns {boolean} whether it started
++   */
++  play: (path, {volume = 0.5, fadeMs = 1500, loop = true} = {}) => host().sound.musicPlay(path, volume, fadeMs, loop),
++  /** Fades out and stops. @param {number} [fadeMs] */
++  stop: (fadeMs = 600) => host().sound.musicStop(fadeMs),
++  /** @param {number} volume 0..1 @param {number} [fadeMs] */
++  setVolume: (volume, fadeMs = 300) => host().sound.musicVolume(volume, fadeMs),
++  /** Dips the music under a sound for a moment. @param {number} [db] negative @param {number} [holdMs] */
++  duck: (db = -6, holdMs = 2500) => host().sound.musicDuck(db, holdMs),
++};
++
++/** Signature checks for downloaded data. */
++export const Crypto = {
++  /** Whether `message` carries a valid Ed25519 signature (hex, 64 bytes) by the key (hex, 32 bytes). */
++  verifyEd25519: (message, signatureHex, publicKeyHex) => host().crypto.verifyEd25519(String(message), signatureHex, publicKeyHex),
++};
++
+ export const Linking = {
+   /** Opens an http(s) URL in the system browser. @param {string} url @returns {boolean} */
+   openURL(url) {
+diff --git a/tools/build_ps5.py b/tools/build_ps5.py
+index edfb57f..4d816d5 100644
+--- a/tools/build_ps5.py
++++ b/tools/build_ps5.py
+@@ -137,10 +137,10 @@ def main():
+                ROOT / "native/shared/network_api.cpp", ROOT / "native/shared/archives.cpp", ROOT / "native/shared/archive_preflight.cpp", ROOT / "native/shared/rar5_password.cpp", ROOT / "native/shared/archive_writer.cpp", ROOT / "native/shared/archive_api.cpp", ROOT / "native/shared/browser_capture_api.cpp", ROOT / "native/ps5/browser_capture.cpp", ROOT / "native/shared/package_api.cpp", ROOT / "native/ps5/package_installer.cpp", ROOT / "native/ps5/payload_loader.cpp", ROOT / "native/ps5/relaunch.cpp", ROOT / "native/ps5/crash_log.cpp", ROOT / "native/ps5/utf8_locale.cpp", ROOT / "native/ps5/network_platform.cpp",
+                ROOT / "native/shared/image_loader.cpp", ROOT / "native/shared/image_api.cpp",
+                ROOT / "native/shared/sound_api.cpp", generated / "sounds.generated.c",
+-               ROOT / "native/shared/gl_presenter.cpp",
++               ROOT / "native/shared/gl_presenter.cpp", ROOT / "native/shared/stage_fx.cpp",
+                ROOT / "native/shared/frame_stats.cpp", ROOT / "native/shared/js_heap.cpp", ROOT / "native/shared/damage_tracker.cpp", ROOT / "native/shared/input_script.cpp", ROOT / "native/shared/screenshot.cpp", ROOT / "native/shared/text_shaper.cpp", generated / "assets.generated.c",
+                bundle_c, *[hui / ("src/platform/ps5/" + n + ".cpp") for n in ("display_egl", "pad", "system", "audio_out")],
+-               hui / "src/core/input.cpp", hui / "src/audio/mixer.cpp", hui / "src/runtime/app_heap.c", hui / "src/runtime/runtime_shims.c",
++               hui / "src/core/input.cpp", hui / "src/audio/mixer.cpp", hui / "src/third_party/stb/vorbis.c", hui / "src/runtime/app_heap.c", hui / "src/runtime/runtime_shims.c",
+                native / "app_crt.cpp", native / "app_cpp_runtime.cpp"]
+     hb = harfbuzz() / "src"
+     # HarfBuzz (MIT): OpenType shaping and outline rasterization for runtime text, single-threaded.
+@@ -164,7 +164,7 @@ def main():
+         cpp = source.suffix in (".cpp", ".cc")
+         flags = ["-std=c++20", "-fno-exceptions", "-fno-rtti"] if cpp else ["-std=c11"]
+         warnings = (["-w", "-DHB_TINY", "-DHB_HAS_RASTER"] if source in harfbuzz_sources else
+-                    ["-w", "-DSB_CONFIG_UNITY"] if source.name == "SheenBidi.c" else ["-Wall", "-Wextra", "-Werror"])
++                    ["-w", "-DSB_CONFIG_UNITY"] if source.name == "SheenBidi.c" else ["-w"] if source.name == "vorbis.c" else ["-Wall", "-Wextra", "-Werror"])
+         run(["sh", hui / "tooling/prospero-clang18", *flags, "-O2", *warnings,
+              "-DPROSPERO=1", "-DGL_GLEXT_PROTOTYPES=1", *shlex.split(definitions),
+              *[flag for path in includes for flag in ("-I", path)], "-c", source, "-o", obj],
+@@ -226,9 +226,18 @@ def main():
+     param = json.loads((hui / "sce_sys/param.json").read_text())
+     param.update(titleId=TITLE, conceptId=TITLE[4:], contentId=config["contentId"], contentVersion=config["version"])
+     param["localizedParameters"]["en-US"]["titleName"] = config["name"]
++    if config.get("category") == "media":
++        # A Media tab app, which the console keeps open next to a game (the game is suspended, not
++        # closed). The attributes are the ones Nuvio ships with and that stay open beside games.
++        param.update(applicationCategoryType=0x10000, attribute=0x62000000, attribute3=0x80040)
++        # Media apps get smaller page tables: the kernel refuses more than 128 MiB for this category
++        # ("kernel.cpuPageTableSize of param.json is not valid ... max: 134217728", CE-100022-5).
++        param["kernel"] = {"cpuPageTableSize": 0x8000000, "gpuPageTableSize": 0x8000000}
+     (app / "sce_sys/param.json").write_text(json.dumps(param, indent=2) + "\n")
+-    # An app's own home-screen art (icon0.png 512x512, pic0.png 1920x1080) replaces the proof icon.
+-    art = sorted((app_dir / "sce_sys").glob("*.png"))
++    # An app's own home-screen art (icon0.png 512x512, pic0.png 1920x1080) replaces the proof icon. Home's
++    # background behind the focused tile comes from pic0.dds / pic1.dds (3840x2160 BC7, as a retail install
++    # leaves in /user/appmeta), so those are copied too when the app has them.
++    art = sorted([*(app_dir / "sce_sys").glob("*.png"), *(app_dir / "sce_sys").glob("*.dds")])
+     for path in art:
+         shutil.copy2(path, app / "sce_sys" / path.name)
+     if not any(path.name == "icon0.png" for path in art):
+diff --git a/tools/common.py b/tools/common.py
+index a132408..fd8f1e6 100644
+--- a/tools/common.py
++++ b/tools/common.py
+@@ -169,6 +169,13 @@ def app_config(app, config=None):
+         raise ValueError("networking must be a boolean")
+     if config.get("networking") and config.get("filesystemAccess", "sandbox") != "console":
+         raise ValueError('networking requires filesystemAccess: "console" for the PS5 native transport')
++    if type(config.get("stage", False)) is not bool:
++        raise ValueError("stage must be a boolean")
++    if config.get("category", "game") not in ("game", "media"):
++        raise ValueError("category must be game or media")
++    intrinsics = config.get("jsIntrinsics", [])
++    if not isinstance(intrinsics, list) or not set(intrinsics) <= set(JS_INTRINSICS):
++        raise ValueError(f"jsIntrinsics must list names from: {', '.join(JS_INTRINSICS)}")
+     resource_files(app, config)
+     from text_fonts import SCRIPTS
+     fonts = config.get("textFonts", [])
+@@ -180,13 +187,19 @@ def app_config(app, config=None):
+     return app, config
+ 
+ 
++# Optional QuickJS built-ins (Embedded React ER_JS_INTRINSIC_*), off by default to save heap.
++JS_INTRINSICS = {"date": 1 << 0, "proxy": 1 << 1}
++
++
+ def generated_config(config, directory):
+     directory.mkdir(parents=True, exist_ok=True)
+     definitions = {"WIDTH": config["render"]["width"], "HEIGHT": config["render"]["height"],
+                    "SURFACE_WIDTH": config["surface"]["width"], "SURFACE_HEIGHT": config["surface"]["height"],
+                    "TIMEOUT": config["timeoutSeconds"], "NAME": config["name"], "TITLE": config["titleId"],
+                    "CONSOLE_FILESYSTEM": int(config.get("filesystemAccess", "sandbox") == "console"),
+-                   "NETWORKING": int(config.get("networking", False))}
++                   "NETWORKING": int(config.get("networking", False)),
++                   "JS_INTRINSICS": sum(JS_INTRINSICS[name] for name in config.get("jsIntrinsics", [])),
++                   "STAGE": int(config.get("stage", False))}
+     (directory / "app_config.hpp").write_text("#pragma once\n" + "".join(
+         f"#define PS5_REACT_{key} {json.dumps(value)}\n" for key, value in definitions.items()))
+ 
+diff --git a/tools/text_fonts.py b/tools/text_fonts.py
+index 6640e49..4e7f892 100644
+--- a/tools/text_fonts.py
++++ b/tools/text_fonts.py
+@@ -49,6 +49,15 @@ SCRIPTS = {
+     # Arabic and Urdu letters, presentation forms and Arabic-Indic digits.
+     "arabic": ("NotoSansArabic-Regular.ttf", lambda: ASCII | span(0x0600, 0x06FF) | span(0x0750, 0x077F) |
+                span(0x08A0, 0x08FF) | span(0xFB50, 0xFDFF) | span(0xFE70, 0xFEFF) | SHAPING),
++    # Monochrome Noto Emoji: pictographs, dingbats, arrows and geometric shapes, as catalog and
++    # stream labels use them (the runtime shaper's kSymbol ranges), with joiners and selectors.
++    # Dingbats, technical and geometric symbols Noto Emoji lacks (stream labels: ⟨ ✎ ▣ ✦ ♬ ◈).
++    "symbols": ("NotoSansSymbols2-Regular.ttf", lambda: ASCII | span(0x2190, 0x21FF) | span(0x2300, 0x23FF) |
++                span(0x2460, 0x24FF) | span(0x25A0, 0x27BF) | span(0x2900, 0x297F) | span(0x2B00, 0x2BFF) |
++                span(0x1F000, 0x1FAFF) | SHAPING),
++    "emoji": ("NotoEmoji-Regular.ttf", lambda: ASCII | span(0x2190, 0x21FF) | span(0x2300, 0x23FF) |
++              span(0x2460, 0x24FF) | span(0x25A0, 0x27BF) | span(0x2900, 0x297F) | span(0x2B00, 0x2BFF) |
++              span(0x1F000, 0x1FAFF) | {0x203C, 0x2049, 0x2139, 0x3030, 0x303D, 0xFE0E, 0xFE0F, 0x20E3} | SHAPING),
+ }
+ 
+ 

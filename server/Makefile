@@ -14,11 +14,11 @@ export LLVM_CONFIG
 ELF  := bond-server.elf
 HOST := build/bond-server-host
 
-SRCS := src/main.c src/config.c src/log.c src/util.c src/http.c src/proxy.c src/local.c src/app.c src/patcher.c
+SRCS := src/main.c src/config.c src/log.c src/util.c src/http.c src/proxy.c src/local.c src/app.c src/patcher.c src/diag.c
 # The local backend's game content (tools/build_data.py output), built into the payload.
 CONTENT ?= ../runtime/data
 SRCS += build/content_blob.c
-DEPS := $(SRCS) src/hs.h src/x86stub.h
+DEPS := $(SRCS) src/hs.h src/diag.h src/x86stub.h
 
 CFLAGS ?= -O2 -g
 # Build paths stay out of the binaries (debug info would otherwise carry the builder's home dir).
@@ -39,7 +39,7 @@ build/content_blob.c: ../tools/embed_content.py $(wildcard $(CONTENT)/*.json)
 $(ELF): $(DEPS)
 	@test -n "$(PS5_SDK)" || { echo "no ps5-payload-sdk with the jansson port; set PS5_SDK"; exit 1; }
 	$(PS5_SDK)/bin/prospero-clang $(CFLAGS) -isystem $(PS5_SDK)/target/user/homebrew/include \
-	  -o $@ $(SRCS) -ljansson -lSceUserService
+	  -o $@ $(SRCS) -ljansson -lSceUserService -lSceSystemService
 
 host: $(HOST)
 

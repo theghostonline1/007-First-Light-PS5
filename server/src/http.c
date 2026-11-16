@@ -17,6 +17,7 @@
 #include <unistd.h>
 
 #include "hs.h"
+#include "diag.h"
 
 #define HEADER_LIMIT    (64 * 1024)
 #define BODY_LIMIT      (16 * 1024 * 1024)
@@ -585,8 +586,12 @@ static void *conn_main(void *arg) {
 
     char query[512];
     http_redact_query(req.query, query, sizeof(query));
-    LOGI("%s %s %s%s%s -> %d (%ld ms, %zu bytes)", c->peer, head_only ? "HEAD" : req.method, req.path,
+    // The console app polls /__status every second: those lines would bury the game's.
+    if (strncmp(req.path, "/__", 3) || res.status >= 400)
+      LOGI("%s %s %s%s%s -> %d (%ld ms, %zu bytes)", c->peer, head_only ? "HEAD" : req.method, req.path,
          query[0] ? "?" : "", query, res.status, ms, res.file_path[0] ? (size_t)res.file_size : res.body_len);
+    diag_request(c->peer, head_only ? "HEAD" : req.method, req.path, query, res.status, ms,
+                 res.file_path[0] ? (size_t)res.file_size : res.body_len, res.body, res.body_len);
     int w = write_response(c, &res, keep_alive, head_only);
     free(res.body);
     free(res.more_headers);

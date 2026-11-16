@@ -1,0 +1,26 @@
+{
+  "$schema": "../../../ps5-react/app.schema.json",
+  "titleId": "PPSA99494",
+  "contentId": "UP9000-PPSA99494_00-FIRSTLIGHTONLINE",
+  "name": "007 First Light Online",
+  "version": "01.040.000",
+  "render": {
+    "width": 1920,
+    "height": 1080
+  },
+  "surface": {
+    "width": 1920,
+    "height": 1080
+  },
+  "timeoutSeconds": 0,
+  "stage": true,
+  "category": "media",
+  "jsIntrinsics": [
+    "date"
+  ],
+  "networking": true,
+  "filesystemAccess": "console",
+  "resources": [
+    "data"
+  ]
+}

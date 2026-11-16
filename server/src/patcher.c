@@ -6,6 +6,7 @@
 // plus the PSN stubs below. Addresses differ per game build, so each supported build has a table
 // (g_builds). A build is only used when every string site holds exactly the expected bytes.
 #include "hs.h"
+#include "diag.h"
 
 #ifndef __PROSPERO__
 void patcher_start(void) {
@@ -101,7 +102,10 @@ static void set_status(const char *fmt, ...) {
   bool changed = strcmp(buf, g_status) != 0;
   memcpy(g_status, buf, sizeof(g_status));
   pthread_mutex_unlock(&g_status_lock);
-  if (changed) LOGD("patcher: %s", buf);
+  if (changed) {
+    LOGD("patcher: %s", buf);
+    diag_phase("%s", buf);
+  }
 }
 
 void patcher_status(char *out, size_t n) {
@@ -116,6 +120,10 @@ typedef struct {
   const char *orig;      // expected bytes, compared including the NUL
   char        repl[32];  // written over the same length, NUL padded
 } patch_t;
+
+// The game is stopped while a Media app (the console app) is in front: its memory reads back
+// zeros or stale pages and writes don't land, so the patcher waits (console 11-16).
+static bool g_game_stopped;
 
 static pid_t find_game(void) {
   int    mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PROC, 0};
@@ -140,6 +148,7 @@ static pid_t find_game(void) {
       seen++;
       if (rc == 0 && !strncmp(info.title_id, g_cfg.title_id, sizeof(info.title_id))) {
         found = ki->ki_pid;
+        g_game_stopped = ki->ki_stat == SSTOP;
         break;
       }
       set_status("waiting for %s; eboot.bin pid %d has title \"%.9s\" (app info rc 0x%x)", g_cfg.title_id,
@@ -187,6 +196,12 @@ static int check(pid_t pid, intptr_t base, const patch_t *p) {
   size_t n = strlen(p->orig) + 1;
   char cur[32], repl[32];
   if (mem_read(pid, base + p->va, cur, n)) return -1;
+  // A suspended game (a Media app in front) reads back zeros: not readable yet, not another build.
+  {
+    size_t z = 0;
+    while (z < n && !cur[z]) z++;
+    if (z == n) return -1;
+  }
   memset(repl, 0, sizeof(repl));
   memcpy(repl, p->repl, strlen(p->repl));
   if (!memcmp(cur, repl, n)) return 1;
@@ -478,11 +493,17 @@ static int detect_build(pid_t pid, intptr_t base) {
   for (size_t i = 0; i < NBUILDS; i++) {
     patch_t p[3];
     build_patches(&g_builds[i], p);
-    int ok = 0;
+    int ok = 0, states[3];
     for (int k = 0; k < 3; k++) {
       int st = check(pid, base, &p[k]);
+      states[k] = st;
       if (st == -1) unreadable = true;
       if (st >= 0) ok++;
+    }
+    if (states[0] != -1 && states[1] != -1 && states[2] != -1) {
+      static const char *const WORD[] = {"other bytes", "unreadable", "original", "patched"};
+      diag_site(g_builds[i].version, "%s %s, %s %s, %s %s", p[0].what, WORD[states[0] + 2], p[1].what,
+                WORD[states[1] + 2], p[2].what, WORD[states[2] + 2]);
     }
     if (ok == 3) return (int)i;
   }
@@ -594,6 +615,7 @@ static void verify_patch(pid_t pid, intptr_t base, const build_t *b) {
 
 static void *patcher_main(void *arg) {
   (void)arg;
+  bool was_stopped = false;
   pid_t          handled = -1;
   intptr_t       base = 0;
   const build_t *build = NULL;
@@ -602,12 +624,16 @@ static void *patcher_main(void *arg) {
   for (;;) {
     pid_t pid = find_game();
     if (pid <= 0) {
+      if (handled > 0) diag_game(0, NULL);
       handled = -1;
       base = 0;
       usleep(500 * 1000);
       continue;
     }
     if (pid != handled) {  // a new game process
+      if (handled > 0) diag_game(0, NULL);
+      diag_sites_clear();
+      diag_game(pid, g_cfg.title_id);
       handled = pid;
       base = 0;
       build = NULL;
@@ -617,6 +643,17 @@ static void *patcher_main(void *arg) {
     }
     // A patch that did not complete is tried again (a few times, a few seconds apart) instead
     // of leaving this process unpatched until the game restarts. A wrong build is never retried.
+    if (g_game_stopped) {
+      set_status("pid %d is suspended behind an app, waiting", pid);
+      was_stopped = true;
+      usleep(500 * 1000);
+      continue;
+    }
+    if (was_stopped) {  // back in front: say the state again
+      was_stopped = false;
+      set_status("pid %d is back in front", pid);
+      last_state = -1000;
+    }
     if (!base && !final && attempts < MAX_ATTEMPTS) {
       attempts++;
       patch_rc_t rc = patch_process(pid, &base, &build);
@@ -642,6 +679,7 @@ static void *patcher_main(void *arg) {
         char name[64];
         state_name(pid, base, build, state, name, sizeof(name));
         LOGI("patcher: game online state %d (%s)", state, name);
+        diag_set("onlineState", "%d %s", state, name);
         set_status("pid %d (%s) patched for http://%s; online state %d (%s)", pid, build->version, g_cfg.patch_domain,
                    state, name);
         last_state = state;

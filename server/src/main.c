@@ -11,6 +11,7 @@
 #include <unistd.h>
 
 #include "hs.h"
+#include "diag.h"
 
 // Asks an instance already listening on the port to exit (loopback-only /admin/shutdown), so a
 // new build can be loaded over a running one without killing processes.
@@ -77,6 +78,8 @@ int main(int argc, char **argv) {
   mkdirs(g_cfg.data_dir);
   log_open(g_cfg.log_path, g_cfg.log_level);
   LOGI("%s %s starting, config %s, data %s", HS_NAME, HS_VERSION, config_path, g_cfg.data_dir);
+  diag_init(HS_NAME, HS_VERSION, g_cfg.data_dir, g_cfg.log_path, "bond-server", g_cfg.title_id);
+  diag_on_status(app_status_fill);
   if (cfg_rc) {
     LOGE("invalid configuration in %s", config_path);
     notify("007 local server: bad config.ini, see server.log");

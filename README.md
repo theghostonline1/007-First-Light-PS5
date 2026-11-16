@@ -35,16 +35,22 @@ itself. The game content it serves is built in. Nothing on disk is changed.
 
 ## Install
 
-Grab `bond-server-0.3.0.elf` from the [latest release](https://theghostonline.dev/theghostonline/007-First-Light-PS5/releases/latest).
+Grab `007-First-Light-PS5-PPSA99494.zip` and `bond-server-0.4.0.elf` from the
+[latest release](https://theghostonline.dev/theghostonline/007-First-Light-PS5/releases/latest).
 
-1. **Load the payload.** Load it with Payload Manager, or send it to an elfldr
-   on port 9021.
-2. **Optional:** add `local/bond-server` to Payload Manager's autoload list so
-   it starts on every boot.
-3. **Start 007 First Light.** You'll get a notification once the game is
-   patched. Press X on the title screen and it connects online.
+1. **Install the app.** Unzip `007-First-Light-PS5-PPSA99494.zip` into `/data/homebrew` and
+   mount it like your other folder apps. It shows up in the Media tab as 007 First Light Online.
+2. **Add the .elf to Payload Manager.** Upload it in Payload Manager's web page (it goes to
+   `local/bond-server`).
+3. **Open the app and press Start the server.** Turn on Start with the console in Settings
+   and it's there after every reboot.
+4. **Start the game.** Press Start the game in the app, or start 007 First Light yourself once
+   the app says Ready for the game. Press X on the title screen and it connects online.
 
-That's it. No config file is needed.
+The app is a Media app, so it opens over the game without closing it. It shows what the server sees, and Report sends me the logs when something's wrong.
+
+No Payload Manager? Load `bond-server-0.4.0.elf` with any loader (elfldr on port 9021 works)
+before you start the game.
 
 ## Coming from the computer backend
 
@@ -65,6 +71,8 @@ that file when you update.
 
 ## Troubleshooting
 
+- Open the app. The Server tab names what's wrong, and Report sends everything I need to fix
+  it. Status is at [theghostonline.dev/srv](https://theghostonline.dev/srv).
 - `http://<ps5-ip>:8007/healthz` shows the payload version and the game's
   online state (40 is connected).
 - "Content update required" in game means the console is running the 01.000.000
@@ -90,6 +98,10 @@ scripts/package-console.sh <version>   # the payload and the source zip, in dist
 ```
 
 The game content the payload serves is in `runtime/data` in the source zip.
+
+The app in `app/bond-server` runs on [PS5 React](https://github.com/half144/ps5-react).
+`scripts/get-ps5-react.sh` fetches it and applies `app/ps5-react.patch`, then
+`npm run build -- --app-dir ../app/bond-server` from `ps5-react` builds it.
 
 ## Support
 

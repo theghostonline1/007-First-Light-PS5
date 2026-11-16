@@ -1,0 +1,15 @@
+{
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "baseUrl": ".",
+    "paths": {
+      "@ps5-react/core": [
+        "../../../ps5-react/runtime/js/index.js"
+      ]
+    }
+  },
+  "include": [
+    "**/*.jsx",
+    "**/*.js"
+  ]
+}

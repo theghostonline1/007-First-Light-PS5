@@ -9,7 +9,7 @@
 #include <jansson.h>
 
 #define HS_NAME    "bond-server"
-#define HS_VERSION "0.3.2"
+#define HS_VERSION "0.4.0"
 
 #ifdef __PROSPERO__
 #define HS_DEFAULT_CONFIG "/data/bond-server/config.ini"
@@ -141,6 +141,7 @@ void local_status(char *out, size_t n);
 
 // ---------------------------------------------------------------- app.c
 void app_handle(http_req_t *req, http_res_t *res);
+void app_status_fill(json_t *status);  // 007's fields in /__status
 
 // ---------------------------------------------------------------- patcher.c
 void patcher_start(void);

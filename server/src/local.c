@@ -11,6 +11,7 @@
 #include <unistd.h>
 
 #include "hs.h"
+#include "diag.h"
 
 #define TOKEN_TTL 7200
 #define FIRST_CLEAR_MIN_XP 1500
@@ -1530,6 +1531,9 @@ static void s_blobdiff(ctx_t *x) {
     json_array_foreach(json_object_get(c_menu, "Missions"), i, m) later += mission_later(m, v);
     if (later) LOGI("client is game %s: %zu missions from later versions left out", gv, later);
     else LOGI("client is game %s", gv);
+    // B2: the app names the game version and what it hides, so missing art is never a mystery.
+    diag_set("clientGameVersion", "%s", gv);
+    diag_set("laterMissionsHidden", "%zu", later);
   }
   char s[256];
   snprintf(s, sizeof(s), "Unknown product version %s", jstr(x->body, "productVersion"));
