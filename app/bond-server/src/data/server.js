@@ -70,7 +70,12 @@ export function phaseOf(up, starting, status) {
   for (const text of said) {
     if (/unknown game build|not a supported build|unsupported/i.test(text)) return 'unsupported';
     if (/not patched/i.test(text)) return 'failed';
-    if (/patched/i.test(text)) return 'online';
+    if (/patched|back in front|suspended behind an app/i.test(text)) {
+      // Patched is not online yet: where the game reports its own state, Online waits for it (007 on
+      // the console 11-16 showed Online at its title screen, state 1 OFFLINE).
+      const value = GAME.state && status.state?.[GAME.state.key];
+      return value && !GAME.state.online.test(String(value)) ? 'patching' : 'online';
+    }
   }
   return 'patching';
 }

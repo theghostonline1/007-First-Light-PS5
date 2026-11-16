@@ -950,8 +950,12 @@ static json_t *status_json(void) {
                         "firmware", fw, "logPath", g_log, "logBytes", (json_int_t)log_bytes, "logPrevBytes", (json_int_t)prev_bytes);
 #if defined(__APPLE__) || defined(__FreeBSD__) || defined(__PROSPERO__)
   struct statfs fs;
-  if (statfs(g_data, &fs) == 0)
-    json_object_set_new(o, "dataFreeMB", json_integer((json_int_t)((unsigned long long)fs.f_bavail * fs.f_bsize / (1024 * 1024))));
+  if (statfs(g_data, &fs) == 0) {
+    unsigned long long free_mb = (unsigned long long)fs.f_bavail * fs.f_bsize / (1024 * 1024);
+    json_object_set_new(o, "dataFreeMB", json_integer((json_int_t)free_mb));
+    // A full /data fails every save quietly (007 on the console 11-16: "cannot write profiles.json").
+    if (free_mb < 256) diag_warn("the console's storage is almost full (%llu MB left): progress can't be saved", free_mb);
+  }
 #endif
   json_object_set_new(o, "data", data_listing());
   json_object_set_new(o, "titles", json_string(g_titles));

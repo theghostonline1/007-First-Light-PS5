@@ -35,7 +35,7 @@ itself. The game content it serves is built in. Nothing on disk is changed.
 
 ## Install
 
-Grab `007-First-Light-PS5-PPSA99494.zip` and `bond-server-0.4.0.elf` from the
+Grab `007-First-Light-PS5-PPSA99494.zip` and `bond-server-0.4.1.elf` from the
 [latest release](https://theghostonline.dev/theghostonline/007-First-Light-PS5/releases/latest).
 
 1. **Install the app.** Unzip `007-First-Light-PS5-PPSA99494.zip` into `/data/homebrew` and
@@ -49,7 +49,7 @@ Grab `007-First-Light-PS5-PPSA99494.zip` and `bond-server-0.4.0.elf` from the
 
 The app is a Media app, so it opens over the game without closing it. It shows what the server sees, and Report sends me the logs when something's wrong.
 
-No Payload Manager? Load `bond-server-0.4.0.elf` with any loader (elfldr on port 9021 works)
+No Payload Manager? Load `bond-server-0.4.1.elf` with any loader (elfldr on port 9021 works)
 before you start the game.
 
 ## Coming from the computer backend

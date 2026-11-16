@@ -185,7 +185,7 @@ static int mem_write(pid_t pid, intptr_t addr, const void *buf, size_t n) {
   if (kernel_mprotect(pid, page, span, prot | PROT_READ | PROT_WRITE)) return -1;
   int rc = kernel_proc_copyin(pid, buf, addr, n);
   if (kernel_mprotect(pid, page, span, prot)) {
-    LOGE("patcher: could not restore protection %d on 0x%lx after writing", prot, (long)page);
+    LOGW("patcher: could not restore protection %d on 0x%lx after writing (the page stays writable)", prot, (long)page);
     rc = -1;
   }
   return rc == 0 && mem_equals(pid, addr, buf, n) ? 0 : -1;
@@ -394,6 +394,8 @@ static bool stub_area_free(pid_t pid, intptr_t addr, const uint8_t *code, size_t
 
 // Writes the stubs once per game process and (re)points the GOT slots at them. Safe to call on
 // every tick: a slot the dynamic linker rebinds is pointed back. Returns the number of slots set.
+static int g_hook_fails[NHOOKS];  // failed writes in a row, per slot
+
 static int psn_hooks(pid_t pid, intptr_t base, const build_t *b) {
   if (!g_cfg.psn_bypass) return 0;
   if (g_hooked_pid != pid) {
@@ -440,6 +442,7 @@ static int psn_hooks(pid_t pid, intptr_t base, const build_t *b) {
     }
     for (size_t i = 0; i < NHOOKS; i++) g_stub_addr[i] = base + b->stub_area + (intptr_t)stub[i];
     g_hooked_pid = pid;
+    memset(g_hook_fails, 0, sizeof(g_hook_fails));
     LOGI("patcher: %zu bytes of PSN stubs at 0x%lx", code.n, (long)(base + b->stub_area));
   }
 
@@ -447,7 +450,7 @@ static int psn_hooks(pid_t pid, intptr_t base, const build_t *b) {
   for (size_t i = 0; i < NHOOKS; i++) {
     intptr_t slot = base + b->got[i], now = 0;
     if (mem_read(pid, slot, &now, sizeof(now))) continue;
-    if (now == g_stub_addr[i]) continue;
+    if (now == g_stub_addr[i]) { g_hook_fails[i] = 0; continue; }
     if (mem_write(pid, slot, &g_stub_addr[i], sizeof(intptr_t)) == 0) {
       set++;
       // A slot still pointing into the eboot is unresolved (lazy binding): the game has not called
@@ -455,8 +458,11 @@ static int psn_hooks(pid_t pid, intptr_t base, const build_t *b) {
       bool early = now >= base && now < base + b->stub_area;
       LOGI("patcher: %s -> stub (was 0x%lx, %s)", HOOK_NAMES[i], (long)now,
            early ? "not called yet" : "already called before the hook");
-    } else {
-      LOGE("patcher: hooking %s failed", HOOK_NAMES[i]);
+    } else if (++g_hook_fails[i] == 1) {
+      // The game's linker is still busy with the page: it goes in on a later tick (HITMAN 0.4.5's).
+      LOGI("patcher: %s not hooked yet (its GOT page is busy), retrying", HOOK_NAMES[i]);
+    } else if (g_hook_fails[i] == 30) {
+      LOGW("patcher: hooking %s still fails after 30 tries; it keeps the game's own function for now", HOOK_NAMES[i]);
     }
   }
   return set;
