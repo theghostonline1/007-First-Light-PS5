@@ -76,7 +76,7 @@ export function reportItems(server) {
 function gameFiles(title) {
   const out = [];
   for (const path of [`/mnt/sandbox/${title}_000/app0/sce_sys/param.json`, `/system_ex/app/${title}/sce_sys/param.json`,
-    `/user/app/${title}/mount.lnk`]) {
+    `/user/app/${title}/mount.lnk`, `/mnt/ext1/user/app/${title}/mount.lnk`]) {
     const text = readText(path, 32 * 1024);
     if (text != null) out.push(`== ${path}\n${text.trim()}`);
   }

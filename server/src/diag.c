@@ -487,7 +487,8 @@ static json_t *where(const char *console_path) {
 
 static json_t *param_json(const char *title, char *found, size_t found_n) {
   const char *const SRC[] = {"/mnt/sandbox/%s_000/app0/sce_sys/param.json", "/system_ex/app/%s/sce_sys/param.json",
-                             "/mnt/sandbox/pfsmnt/%s-app0/sce_sys/param.json", "/user/app/%s/sce_sys/param.json"};
+                             "/mnt/sandbox/pfsmnt/%s-app0/sce_sys/param.json", "/user/app/%s/sce_sys/param.json",
+                             "/mnt/ext1/user/app/%s/sce_sys/param.json"};
   for (size_t i = 0; i < sizeof(SRC) / sizeof(SRC[0]); i++) {
     char cp[300], p[700];
     snprintf(cp, sizeof(cp), SRC[i], title);
@@ -526,7 +527,8 @@ static json_t *game_info(const char *title) {
   const char *const MOUNTS[][2] = {{"app0", "/mnt/sandbox/%s_000/app0"}, {"app", "/mnt/sandbox/pfsmnt/%s-app0"},
                                    {"patch", "/mnt/sandbox/pfsmnt/%s-patch0"}, {"union", "/mnt/sandbox/pfsmnt/%s-app0-patch0-union"},
                                    {"system_ex", "/system_ex/app/%s"}, {"app_pkg", "/user/app/%s/app.pkg"},
-                                   {"patch_pkg", "/user/patch/%s/patch.pkg"}};
+                                   {"patch_pkg", "/user/patch/%s/patch.pkg"}, {"m2_app_pkg", "/mnt/ext1/user/app/%s/app.pkg"},
+                                   {"m2_patch_pkg", "/mnt/ext1/user/patch/%s/patch.pkg"}};
   for (size_t i = 0; i < sizeof(MOUNTS) / sizeof(MOUNTS[0]); i++) {
     snprintf(cp, sizeof(cp), MOUNTS[i][1], title);
     json_object_set_new(paths, MOUNTS[i][0], where(cp));
@@ -536,6 +538,10 @@ static json_t *game_info(const char *title) {
   snprintf(cp, sizeof(cp), "/user/app/%s/mount.lnk", title);
   size_t len = 0;
   char *lnk = read_file(diag_path(cp, p, sizeof(p)), 4096, &len, NULL);
+  if (!lnk) {
+    snprintf(cp, sizeof(cp), "/mnt/ext1/user/app/%s/mount.lnk", title);
+    lnk = read_file(diag_path(cp, p, sizeof(p)), 4096, &len, NULL);
+  }
   if (lnk) {
     char clean[600];
     copy_clean(clean, sizeof(clean), lnk, len);
@@ -543,7 +549,10 @@ static json_t *game_info(const char *title) {
     json_object_set_new(o, "mountLnk", json_string(clean));
     free(lnk);
   }
-  const char *kind = lnk ? "dump" : json_is_object(json_object_get(paths, "app_pkg")) ? "package" : "unknown";
+  const char *kind = lnk ? "dump"
+                     : json_is_object(json_object_get(paths, "app_pkg")) || json_is_object(json_object_get(paths, "m2_app_pkg"))
+                         ? "package"
+                         : "unknown";
   if (!strcmp(kind, "unknown")) {
     json_t *disc = where("/mnt/disc");
     const char *from_dev = json_string_value(json_object_get(disc, "from"));
@@ -916,18 +925,23 @@ static void *launch_thread(void *arg) {
 }
 
 // Which of our titles this console has (installed or mounted by ShadowMount).
+// Where installed games live: console storage, then the M.2 SSD expansion slot (mounted at
+// /mnt/ext1, e.g. /mnt/ext1/user/app/PPSA16387 for a game moved or installed there).
+static const char *const APP_ROOTS[] = {"/user/app", "/system_ex/app", "/mnt/ext1/user/app"};
+
 static json_t *installed_titles(void) {
   json_t *out = json_array();
   char titles[256];
   snprintf(titles, sizeof(titles), "%s", g_titles);
   for (char *save = NULL, *t = strtok_r(titles, ",", &save); t; t = strtok_r(NULL, ",", &save)) {
-    char cp[200], p[700];
-    struct stat st;
-    snprintf(cp, sizeof(cp), "/user/app/%s", t);
-    bool user = stat(diag_path(cp, p, sizeof(p)), &st) == 0;
-    snprintf(cp, sizeof(cp), "/system_ex/app/%s", t);
-    bool sys = stat(diag_path(cp, p, sizeof(p)), &st) == 0;
-    if (user || sys) json_array_append_new(out, json_pack("{s:s, s:s}", "title", t, "where", user ? "/user/app" : "/system_ex/app"));
+    for (size_t r = 0; r < sizeof(APP_ROOTS) / sizeof(APP_ROOTS[0]); r++) {
+      char cp[200], p[700];
+      struct stat st;
+      snprintf(cp, sizeof(cp), "%s/%s", APP_ROOTS[r], t);
+      if (stat(diag_path(cp, p, sizeof(p)), &st) != 0) continue;
+      json_array_append_new(out, json_pack("{s:s, s:s}", "title", t, "where", APP_ROOTS[r]));
+      break;
+    }
   }
   return out;
 }
