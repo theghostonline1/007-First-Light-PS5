@@ -146,3 +146,7 @@ void app_status_fill(json_t *status);  // 007's fields in /__status
 // ---------------------------------------------------------------- patcher.c
 void patcher_start(void);
 void patcher_status(char *out, size_t n);  // one line for /healthz
+uint64_t patcher_fallback_account(void);  // account id the PSN stubs fall back to, 0 before they are in
+// The PSN identity the game last logged in with through the console's own NP functions, kept in
+// <data_dir>/psn_identity by the local backend so the patcher's fallback stays on that account.
+bool local_last_psn_identity(char account_id[24], char online_id[17]);
