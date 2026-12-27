@@ -10,7 +10,7 @@ import {rise} from '../../ui.jsx';
 import {GAME} from '../../game.js';
 import {autoloads, pmStatus, setAutoload} from '../data/pm.js';
 import {configValue, setConfigValue} from '../data/prefs.js';
-import {RELEASES, compareVersions, latestRelease} from '../data/release.js';
+import {APP, RELEASES, compareVersions, latestRelease} from '../data/release.js';
 import {COLOR, GOOD, TINT, WARN} from '../theme.js';
 
 const ROWS = [
@@ -77,7 +77,7 @@ export function SettingsScreen({server, prefs, onPrefs, show}) {
     setUpdate({step: 'checking'});
     try {
       const rel = await latestRelease(true);
-      const newer = compareVersions(rel.version, GAME.version) > 0;
+      const newer = compareVersions(rel.version, APP) > 0;
       setUpdate({step: 'done', version: rel.version, newer});
     } catch (error) {
       setUpdate({step: 'failed', error: error.message});
@@ -99,7 +99,7 @@ export function SettingsScreen({server, prefs, onPrefs, show}) {
       </View>
       <motion.View variants={rise} className="flex-1 gap-[16px] pt-[8px]">
         <View className="rounded-3xl bg-panel/75 border border-white/10 overflow-hidden px-[24px] py-[18px] gap-[2px]">
-          <Line label="This app" value={GAME.version} />
+          <Line label="This app" value={APP} />
           <Line label={GAME.server.name} value={s ? s.version : server.slot?.slot?.file || 'not running'} />
           {GAME.backend ? <Line label={GAME.backend.name} value={server.backend?.up ? server.backend.version : 'not running'} /> : null}
           <Line label="Payload Manager" value={pm ? (pm.running ? pm.version || 'running' : pm.installed ? 'not answering' : 'not installed') : '…'}
@@ -120,7 +120,7 @@ export function SettingsScreen({server, prefs, onPrefs, show}) {
         {update.newer ? <Text className="font-mid text-[14px] text-soft">{`Get it in Ghost Launcher or from ${RELEASES.replace('https://', '')}`}</Text> : null}
         <View className="flex-1" />
         <View className="gap-[4px]">
-          <Text className="font-mid text-[12px] text-muted leading-[17px]">{`App GPL-3.0, server AGPL-3.0, source with every release on theghostonline.dev/theghostonline/${GAME.repo}.`}</Text>
+          <Text className="font-mid text-[12px] text-muted leading-[17px]">{`App GPL-3.0, server AGPL-3.0, source with every release on github.com/theghostonline1/${GAME.repo}.`}</Text>
           <Text className="font-mid text-[12px] text-muted leading-[17px]">PS5 React, created by half144 and PS5 React contributors (github.com/half144/ps5-react).</Text>
           <Text className="font-mid text-[12px] text-muted leading-[17px]">Inter and Archivo fonts: SIL Open Font License.</Text>
         </View>

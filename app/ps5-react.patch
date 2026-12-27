@@ -31,7 +31,7 @@ index 69a5953..fd03fba 100644
    },
    "additionalProperties": false,
 diff --git a/dependencies.lock.json b/dependencies.lock.json
-index d534f92..e7c0667 100644
+index d534f92..c410e79 100644
 --- a/dependencies.lock.json
 +++ b/dependencies.lock.json
 @@ -27,7 +27,8 @@
@@ -59,6 +59,428 @@ index d534f92..e7c0667 100644
      }
    },
    "sheenBidi": {
+@@ -125,5 +134,10 @@
+     "patches": [
+       "patches/unrar-worker.patch"
+     ]
++  },
++  "caBundle": {
++    "version": "2026-10-20",
++    "url": "https://curl.se/ca/cacert-2026-10-20.pem",
++    "sha256": "796f1389bfea13c0ed78f663b765baaff54a508e5483786bd6ece73c5e3e3cbe"
+   }
+ }
+diff --git a/docs/DEPENDENCIES.md b/docs/DEPENDENCIES.md
+index 652c58b..be80e15 100644
+--- a/docs/DEPENDENCIES.md
++++ b/docs/DEPENDENCIES.md
+@@ -11,6 +11,7 @@ No proprietary Sony modules are redistributed.
+ | ProsperoStore elevation client | Optional cooperative filesystem-access client and pinned helper build. GPL-3.0-or-later; revision `22dca63607cf5f1f95006eda6ffb802607bed699`. |
+ | PacBrew archive ports | Same hash-pinned v0.40.2 distribution: libarchive 3.7.4 (BSD), liblzma 5.4.6 (primarily public domain), bzip2 (bzip2 license), plus zlib/zstd/OpenSSL. Exact notice sources and hashes are in `licenses/archives-SOURCES.json`. |
+ | PacBrew networking ports | Optional SHA-256-pinned v0.40.2 archive: curl 8.18.0 (curl license), OpenSSL 3.5.2 (Apache-2.0), zlib, zstd and libpsl; individual notices and source links follow the pinned ProsperoStore `third_party/PACBREW_LICENSES.json`. Native-title `compat.c` and `netdb.c` reuse that pinned reference under GPL-3.0-or-later. |
++| Mozilla CA certificates | The root store curl publishes as `cacert-<date>.pem` (MPL-2.0), SHA-256-pinned (`caBundle` in the lock file; `tools/ca_bundle.py` pins the newest dated copy and checks it). Networking apps ship it as `certs/cacert.pem`; at start the console merges it with its own store, which old firmwares let fall behind. Builds copy `licenses/MPL-2.0.txt` to `notices/cacert-MPL-2.0.txt`. |
+ | Lapy helper | Optional exact-title one-shot helper: mpereiraesaa/PS5-Lapy-JB-Daemon `54a095c0f19161825e845daa760a03b446e654fa`, MIT; protocol LGPL-2.1-or-later, ps5log GPL-3.0-or-later. The helper uses the app SDK v0.42 with `patches/lapy-sdk-042-attributes.patch`; source revision and ps5log hash are pinned in the lock file. |
+ | ps5-opengl | SDK 1.0.0; GPL and per-component/Mesa licenses. The release includes sources and notices. |
+ | React / QuickJS-ng | React 18.3.1, reconciler 0.29.2, QuickJS-ng 0.15.0; MIT. npm lockfile and QuickJS commit are pinned. |
+diff --git a/docs/NATIVE-API.md b/docs/NATIVE-API.md
+index 8feb407..dd693ad 100644
+--- a/docs/NATIVE-API.md
++++ b/docs/NATIVE-API.md
+@@ -98,8 +98,13 @@ inside it can be read by path. Paths containing `..` components are rejected.
+ | `mounts()` | `{device, path, type}[]` | Up to 64 mounted filesystems visible to this process, as host paths; see [Hardware status](#hardware-status) |
+ | `diskUsage(path)` | `{total, free}` | Bytes for the filesystem holding `path`; `free` is available to the app, clamped to `0..total` |
+ 
+-`FileStat` is `{name, isDirectory, isFile, size, modified, device, inode}`, where
+-`size` is in bytes and `modified` is milliseconds since the Unix epoch.
++A file `writeFile`, `appendFile` or a download creates is `0o666`, a directory `mkdir` creates `0o777`,
++as archive extraction already makes them: on a console the app, the payloads it starts and the games it
++sets up are different users. What is already there keeps its bits.
++
++`FileStat` is `{name, isDirectory, isFile, size, modified, device, inode, mode}`, where
++`size` is in bytes, `modified` is milliseconds since the Unix epoch and `mode` the
++permission bits, such as `0o777`.
+ `device` and `inode` are decimal strings that preserve native 64-bit identities.
+ Use both to detect replacement of a directory or file, including another drive
+ mounted at the same path; these identities are filesystem-local, not universal
+diff --git a/licenses/MPL-2.0.txt b/licenses/MPL-2.0.txt
+new file mode 100644
+index 0000000..d0a1fa1
+--- /dev/null
++++ b/licenses/MPL-2.0.txt
+@@ -0,0 +1,373 @@
++Mozilla Public License Version 2.0
++==================================
++
++1. Definitions
++--------------
++
++1.1. "Contributor"
++    means each individual or legal entity that creates, contributes to
++    the creation of, or owns Covered Software.
++
++1.2. "Contributor Version"
++    means the combination of the Contributions of others (if any) used
++    by a Contributor and that particular Contributor's Contribution.
++
++1.3. "Contribution"
++    means Covered Software of a particular Contributor.
++
++1.4. "Covered Software"
++    means Source Code Form to which the initial Contributor has attached
++    the notice in Exhibit A, the Executable Form of such Source Code
++    Form, and Modifications of such Source Code Form, in each case
++    including portions thereof.
++
++1.5. "Incompatible With Secondary Licenses"
++    means
++
++    (a) that the initial Contributor has attached the notice described
++        in Exhibit B to the Covered Software; or
++
++    (b) that the Covered Software was made available under the terms of
++        version 1.1 or earlier of the License, but not also under the
++        terms of a Secondary License.
++
++1.6. "Executable Form"
++    means any form of the work other than Source Code Form.
++
++1.7. "Larger Work"
++    means a work that combines Covered Software with other material, in
++    a separate file or files, that is not Covered Software.
++
++1.8. "License"
++    means this document.
++
++1.9. "Licensable"
++    means having the right to grant, to the maximum extent possible,
++    whether at the time of the initial grant or subsequently, any and
++    all of the rights conveyed by this License.
++
++1.10. "Modifications"
++    means any of the following:
++
++    (a) any file in Source Code Form that results from an addition to,
++        deletion from, or modification of the contents of Covered
++        Software; or
++
++    (b) any new file in Source Code Form that contains any Covered
++        Software.
++
++1.11. "Patent Claims" of a Contributor
++    means any patent claim(s), including without limitation, method,
++    process, and apparatus claims, in any patent Licensable by such
++    Contributor that would be infringed, but for the grant of the
++    License, by the making, using, selling, offering for sale, having
++    made, import, or transfer of either its Contributions or its
++    Contributor Version.
++
++1.12. "Secondary License"
++    means either the GNU General Public License, Version 2.0, the GNU
++    Lesser General Public License, Version 2.1, the GNU Affero General
++    Public License, Version 3.0, or any later versions of those
++    licenses.
++
++1.13. "Source Code Form"
++    means the form of the work preferred for making modifications.
++
++1.14. "You" (or "Your")
++    means an individual or a legal entity exercising rights under this
++    License. For legal entities, "You" includes any entity that
++    controls, is controlled by, or is under common control with You. For
++    purposes of this definition, "control" means (a) the power, direct
++    or indirect, to cause the direction or management of such entity,
++    whether by contract or otherwise, or (b) ownership of more than
++    fifty percent (50%) of the outstanding shares or beneficial
++    ownership of such entity.
++
++2. License Grants and Conditions
++--------------------------------
++
++2.1. Grants
++
++Each Contributor hereby grants You a world-wide, royalty-free,
++non-exclusive license:
++
++(a) under intellectual property rights (other than patent or trademark)
++    Licensable by such Contributor to use, reproduce, make available,
++    modify, display, perform, distribute, and otherwise exploit its
++    Contributions, either on an unmodified basis, with Modifications, or
++    as part of a Larger Work; and
++
++(b) under Patent Claims of such Contributor to make, use, sell, offer
++    for sale, have made, import, and otherwise transfer either its
++    Contributions or its Contributor Version.
++
++2.2. Effective Date
++
++The licenses granted in Section 2.1 with respect to any Contribution
++become effective for each Contribution on the date the Contributor first
++distributes such Contribution.
++
++2.3. Limitations on Grant Scope
++
++The licenses granted in this Section 2 are the only rights granted under
++this License. No additional rights or licenses will be implied from the
++distribution or licensing of Covered Software under this License.
++Notwithstanding Section 2.1(b) above, no patent license is granted by a
++Contributor:
++
++(a) for any code that a Contributor has removed from Covered Software;
++    or
++
++(b) for infringements caused by: (i) Your and any other third party's
++    modifications of Covered Software, or (ii) the combination of its
++    Contributions with other software (except as part of its Contributor
++    Version); or
++
++(c) under Patent Claims infringed by Covered Software in the absence of
++    its Contributions.
++
++This License does not grant any rights in the trademarks, service marks,
++or logos of any Contributor (except as may be necessary to comply with
++the notice requirements in Section 3.4).
++
++2.4. Subsequent Licenses
++
++No Contributor makes additional grants as a result of Your choice to
++distribute the Covered Software under a subsequent version of this
++License (see Section 10.2) or under the terms of a Secondary License (if
++permitted under the terms of Section 3.3).
++
++2.5. Representation
++
++Each Contributor represents that the Contributor believes its
++Contributions are its original creation(s) or it has sufficient rights
++to grant the rights to its Contributions conveyed by this License.
++
++2.6. Fair Use
++
++This License is not intended to limit any rights You have under
++applicable copyright doctrines of fair use, fair dealing, or other
++equivalents.
++
++2.7. Conditions
++
++Sections 3.1, 3.2, 3.3, and 3.4 are conditions of the licenses granted
++in Section 2.1.
++
++3. Responsibilities
++-------------------
++
++3.1. Distribution of Source Form
++
++All distribution of Covered Software in Source Code Form, including any
++Modifications that You create or to which You contribute, must be under
++the terms of this License. You must inform recipients that the Source
++Code Form of the Covered Software is governed by the terms of this
++License, and how they can obtain a copy of this License. You may not
++attempt to alter or restrict the recipients' rights in the Source Code
++Form.
++
++3.2. Distribution of Executable Form
++
++If You distribute Covered Software in Executable Form then:
++
++(a) such Covered Software must also be made available in Source Code
++    Form, as described in Section 3.1, and You must inform recipients of
++    the Executable Form how they can obtain a copy of such Source Code
++    Form by reasonable means in a timely manner, at a charge no more
++    than the cost of distribution to the recipient; and
++
++(b) You may distribute such Executable Form under the terms of this
++    License, or sublicense it under different terms, provided that the
++    license for the Executable Form does not attempt to limit or alter
++    the recipients' rights in the Source Code Form under this License.
++
++3.3. Distribution of a Larger Work
++
++You may create and distribute a Larger Work under terms of Your choice,
++provided that You also comply with the requirements of this License for
++the Covered Software. If the Larger Work is a combination of Covered
++Software with a work governed by one or more Secondary Licenses, and the
++Covered Software is not Incompatible With Secondary Licenses, this
++License permits You to additionally distribute such Covered Software
++under the terms of such Secondary License(s), so that the recipient of
++the Larger Work may, at their option, further distribute the Covered
++Software under the terms of either this License or such Secondary
++License(s).
++
++3.4. Notices
++
++You may not remove or alter the substance of any license notices
++(including copyright notices, patent notices, disclaimers of warranty,
++or limitations of liability) contained within the Source Code Form of
++the Covered Software, except that You may alter any license notices to
++the extent required to remedy known factual inaccuracies.
++
++3.5. Application of Additional Terms
++
++You may choose to offer, and to charge a fee for, warranty, support,
++indemnity or liability obligations to one or more recipients of Covered
++Software. However, You may do so only on Your own behalf, and not on
++behalf of any Contributor. You must make it absolutely clear that any
++such warranty, support, indemnity, or liability obligation is offered by
++You alone, and You hereby agree to indemnify every Contributor for any
++liability incurred by such Contributor as a result of warranty, support,
++indemnity or liability terms You offer. You may include additional
++disclaimers of warranty and limitations of liability specific to any
++jurisdiction.
++
++4. Inability to Comply Due to Statute or Regulation
++---------------------------------------------------
++
++If it is impossible for You to comply with any of the terms of this
++License with respect to some or all of the Covered Software due to
++statute, judicial order, or regulation then You must: (a) comply with
++the terms of this License to the maximum extent possible; and (b)
++describe the limitations and the code they affect. Such description must
++be placed in a text file included with all distributions of the Covered
++Software under this License. Except to the extent prohibited by statute
++or regulation, such description must be sufficiently detailed for a
++recipient of ordinary skill to be able to understand it.
++
++5. Termination
++--------------
++
++5.1. The rights granted under this License will terminate automatically
++if You fail to comply with any of its terms. However, if You become
++compliant, then the rights granted under this License from a particular
++Contributor are reinstated (a) provisionally, unless and until such
++Contributor explicitly and finally terminates Your grants, and (b) on an
++ongoing basis, if such Contributor fails to notify You of the
++non-compliance by some reasonable means prior to 60 days after You have
++come back into compliance. Moreover, Your grants from a particular
++Contributor are reinstated on an ongoing basis if such Contributor
++notifies You of the non-compliance by some reasonable means, this is the
++first time You have received notice of non-compliance with this License
++from such Contributor, and You become compliant prior to 30 days after
++Your receipt of the notice.
++
++5.2. If You initiate litigation against any entity by asserting a patent
++infringement claim (excluding declaratory judgment actions,
++counter-claims, and cross-claims) alleging that a Contributor Version
++directly or indirectly infringes any patent, then the rights granted to
++You by any and all Contributors for the Covered Software under Section
++2.1 of this License shall terminate.
++
++5.3. In the event of termination under Sections 5.1 or 5.2 above, all
++end user license agreements (excluding distributors and resellers) which
++have been validly granted by You or Your distributors under this License
++prior to termination shall survive termination.
++
++************************************************************************
++*                                                                      *
++*  6. Disclaimer of Warranty                                           *
++*  -------------------------                                           *
++*                                                                      *
++*  Covered Software is provided under this License on an "as is"       *
++*  basis, without warranty of any kind, either expressed, implied, or  *
++*  statutory, including, without limitation, warranties that the       *
++*  Covered Software is free of defects, merchantable, fit for a        *
++*  particular purpose or non-infringing. The entire risk as to the     *
++*  quality and performance of the Covered Software is with You.        *
++*  Should any Covered Software prove defective in any respect, You     *
++*  (not any Contributor) assume the cost of any necessary servicing,   *
++*  repair, or correction. This disclaimer of warranty constitutes an   *
++*  essential part of this License. No use of any Covered Software is   *
++*  authorized under this License except under this disclaimer.         *
++*                                                                      *
++************************************************************************
++
++************************************************************************
++*                                                                      *
++*  7. Limitation of Liability                                          *
++*  --------------------------                                          *
++*                                                                      *
++*  Under no circumstances and under no legal theory, whether tort      *
++*  (including negligence), contract, or otherwise, shall any           *
++*  Contributor, or anyone who distributes Covered Software as          *
++*  permitted above, be liable to You for any direct, indirect,         *
++*  special, incidental, or consequential damages of any character      *
++*  including, without limitation, damages for lost profits, loss of    *
++*  goodwill, work stoppage, computer failure or malfunction, or any    *
++*  and all other commercial damages or losses, even if such party      *
++*  shall have been informed of the possibility of such damages. This   *
++*  limitation of liability shall not apply to liability for death or   *
++*  personal injury resulting from such party's negligence to the       *
++*  extent applicable law prohibits such limitation. Some               *
++*  jurisdictions do not allow the exclusion or limitation of           *
++*  incidental or consequential damages, so this exclusion and          *
++*  limitation may not apply to You.                                    *
++*                                                                      *
++************************************************************************
++
++8. Litigation
++-------------
++
++Any litigation relating to this License may be brought only in the
++courts of a jurisdiction where the defendant maintains its principal
++place of business and such litigation shall be governed by laws of that
++jurisdiction, without reference to its conflict-of-law provisions.
++Nothing in this Section shall prevent a party's ability to bring
++cross-claims or counter-claims.
++
++9. Miscellaneous
++----------------
++
++This License represents the complete agreement concerning the subject
++matter hereof. If any provision of this License is held to be
++unenforceable, such provision shall be reformed only to the extent
++necessary to make it enforceable. Any law or regulation which provides
++that the language of a contract shall be construed against the drafter
++shall not be used to construe this License against a Contributor.
++
++10. Versions of the License
++---------------------------
++
++10.1. New Versions
++
++Mozilla Foundation is the license steward. Except as provided in Section
++10.3, no one other than the license steward has the right to modify or
++publish new versions of this License. Each version will be given a
++distinguishing version number.
++
++10.2. Effect of New Versions
++
++You may distribute the Covered Software under the terms of the version
++of the License under which You originally received the Covered Software,
++or under the terms of any subsequent version published by the license
++steward.
++
++10.3. Modified Versions
++
++If you create software not governed by this License, and you want to
++create a new license for such software, you may create and use a
++modified version of this License if you rename the license and remove
++any references to the name of the license steward (except to note that
++such modified license differs from this License).
++
++10.4. Distributing Source Code Form that is Incompatible With Secondary
++Licenses
++
++If You choose to distribute Source Code Form that is Incompatible With
++Secondary Licenses under the terms of this version of the License, the
++notice described in Exhibit B of this License must be attached.
++
++Exhibit A - Source Code Form License Notice
++-------------------------------------------
++
++  This Source Code Form is subject to the terms of the Mozilla Public
++  License, v. 2.0. If a copy of the MPL was not distributed with this
++  file, You can obtain one at https://mozilla.org/MPL/2.0/.
++
++If it is not possible or desirable to put the notice in a particular
++file, then You may include the notice in a location (such as a LICENSE
++file in a relevant directory) where a recipient would be likely to look
++for such a notice.
++
++You may add additional accurate notices of copyright ownership.
++
++Exhibit B - "Incompatible With Secondary Licenses" Notice
++---------------------------------------------------------
++
++  This Source Code Form is "Incompatible With Secondary Licenses", as
++  defined by the Mozilla Public License, v. 2.0.
 diff --git a/native/desktop/CMakeLists.txt b/native/desktop/CMakeLists.txt
 index a23b9a6..0cdd058 100644
 --- a/native/desktop/CMakeLists.txt
@@ -109,6 +531,66 @@ index 71a8a17..c6de32b 100644
      runtime_started = er_runtime_init(&cfg);
      if (!runtime_started) return false;
      if (controlled) {
+diff --git a/native/desktop/host_platform.cpp b/native/desktop/host_platform.cpp
+index fb4397b..f297bef 100644
+--- a/native/desktop/host_platform.cpp
++++ b/native/desktop/host_platform.cpp
+@@ -63,7 +63,11 @@ const char* platform_name() {
+ 
+ bool relaunch = false;
+ 
+-bool arrange_relaunch(char*, std::size_t) {
++bool arrange_relaunch(const char* other, char*, std::size_t) {
++  if (other && *other) {
++    std::fprintf(stderr, "[PS5-REACT] exit: would open %s once this app has closed\n", other);
++    return true;
++  }
+   relaunch = true;
+   return true;
+ }
+diff --git a/native/ps5/fcntl_compat.c b/native/ps5/fcntl_compat.c
+new file mode 100644
+index 0000000..b6d189f
+--- /dev/null
++++ b/native/ps5/fcntl_compat.c
+@@ -0,0 +1,37 @@
++// Copyright (C) 2026 half144 and PS5 React contributors
++// SPDX-License-Identifier: GPL-3.0-or-later
++// Additional attribution term: see LICENSE-ATTRIBUTION.
++// curl 8.18 marks every socket close-on-exec with fcntl(F_SETFD, FD_CLOEXEC) and drops the connection
++// when that fails (lib/cf-socket.c socket_open). A 14.23 console answers EINVAL to it on a title's
++// sockets, so every request and every picture failed before a packet went out (Ghost VR's steam.log:
++// "fcntl set CLOEXEC: Invalid argument"). A title never execs another program, so close-on-exec does
++// nothing here: that refusal counts as done. Every other call reaches the real fcntl unchanged.
++// Linked with --wrap=fcntl (tools/build_ps5.py); tools/test_fcntl_compat.py checks it on the host.
++#include <errno.h>
++#include <fcntl.h>
++#include <stdarg.h>
++#include <stdint.h>
++
++int __real_fcntl(int fd, int command, ...);
++int sceKernelDebugOutText(int channel, const char* text);
++
++static volatile int told;
++
++int __wrap_fcntl(int fd, int command, ...) {
++    va_list arguments;
++    va_start(arguments, command);
++    // Every command's third argument fits a register: an int, a pointer or nothing (then unused).
++    const intptr_t argument = va_arg(arguments, intptr_t);
++    va_end(arguments);
++    const int saved = errno;
++    const int result = __real_fcntl(fd, command, argument);
++    if (result < 0 && errno == EINVAL && command == F_SETFD && (argument & ~(intptr_t)FD_CLOEXEC) == 0) {
++        if (!told) {
++            told = 1;
++            sceKernelDebugOutText(0, "[PS5-REACT] fcntl: F_SETFD refused with EINVAL; close-on-exec taken as set\n");
++        }
++        errno = saved;
++        return 0;
++    }
++    return result;
++}
 diff --git a/native/ps5/host_platform.cpp b/native/ps5/host_platform.cpp
 index 7af89a9..1c5dd4e 100644
 --- a/native/ps5/host_platform.cpp
@@ -187,6 +669,89 @@ index 7af89a9..1c5dd4e 100644
  }
  
  namespace {
+diff --git a/native/ps5/lstat_compat.c b/native/ps5/lstat_compat.c
+new file mode 100644
+index 0000000..e9283e1
+--- /dev/null
++++ b/native/ps5/lstat_compat.c
+@@ -0,0 +1,77 @@
++// Copyright (C) 2026 half144 and PS5 React contributors
++// SPDX-License-Identifier: GPL-3.0-or-later
++// Additional attribution term: see LICENSE-ATTRIBUTION.
++// A 14.23 console answers EPERM to lstat() from a title without filesystem elevation, for every path: one the
++// app just made and one that isn't there. Each download stopped before its first request ("Downloads.enqueue
++// .../uevr.zip: inspect destination: Operation not permitted", Ghost VR and Padrino Store), fs.remove refused
++// the app's own files, and archives.cpp's checks on each entry it writes would have refused every extraction.
++// The same file is still reachable by its path: an open() that won't follow a last-part link, then fstat(),
++// answers what lstat would (a missing file stays ENOENT, a symbolic link still reads as one). Only an EPERM
++// takes that way; every other answer, and every success, is lstat's own. Linked with --wrap=lstat
++// (tools/build_ps5.py); tools/test_lstat_compat.py checks it on the host against a stand-in that refuses as the
++// console does.
++// Paths only, never an *at call (openat, fstatat): a title's libkernel has none of them, only libkernel_sys,
++// so each one is a call to address 0 (archives.cpp says the same). The first build of this file opened with
++// openat() and Ghost VR died at the first download on 14.23 ("dl-network", SIGSEGV, rip 0, rdi AT_FDCWD).
++#include <errno.h>
++#include <fcntl.h>
++#include <stdio.h>
++#include <string.h>
++#include <sys/stat.h>
++#include <unistd.h>
++
++int __real_lstat(const char* path, struct stat* st);
++int sceKernelDebugOutText(int channel, const char* text);
++
++static volatile int told;
++
++static void say(const char* answer) {
++    if (told) return;
++    told = 1;
++    char line[200];
++    snprintf(line, sizeof line, "[PS5-REACT] lstat: refused with EPERM; answered by path instead (%s)\n", answer);
++    sceKernelDebugOutText(0, line);
++}
++
++// The file at `path`, looked at by opening it. A symbolic link as the last part is reported as a link, never
++// followed: lstat's answer.
++static int by_path(const char* path, struct stat* st) {
++    const int fd = open(path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW);
++    if (fd >= 0) {
++        const int result = fstat(fd, st);
++        const int error = errno;
++        close(fd);
++        if (result == 0) say(S_ISDIR(st->st_mode) ? "a folder" : "a file");
++        errno = error;
++        return result;
++    }
++    const int error = errno;
++    if (error == ENOENT || error == ENOTDIR || error == ENAMETOOLONG) {
++        say("not there");
++        errno = error;
++        return -1;
++    }
++    // O_NOFOLLOW meeting a link: FreeBSD says EMLINK, POSIX ELOOP. The caller learns it's a link, nothing more.
++    if (error == EMLINK || error == ELOOP) {
++        memset(st, 0, sizeof *st);
++        st->st_mode = S_IFLNK | 0777;
++        st->st_nlink = 1;
++        say("a link");
++        return 0;
++    }
++    // There but not openable for reading (no read permission, a socket): stat names the same file, and with the
++    // link case above ruled out it is the file itself. stat() answers titles on 14.23 (storage.cpp finds the
++    // drives with it).
++    if (stat(path, st) == 0) {
++        say("stat");
++        return 0;
++    }
++    errno = (errno == ENOENT || errno == ENOTDIR) ? errno : EPERM;
++    return -1;
++}
++
++int __wrap_lstat(const char* path, struct stat* st) {
++    const int result = __real_lstat(path, st);
++    if (result == 0 || errno != EPERM || !path || !st) return result;
++    return by_path(path, st);
++}
 diff --git a/native/ps5/native_host.cpp b/native/ps5/native_host.cpp
 index 51812f0..e59e847 100644
 --- a/native/ps5/native_host.cpp
@@ -230,6 +795,235 @@ index 51812f0..e59e847 100644
      runtime = er_runtime_init(&config);
      ok = runtime;
      async_log::write("[PS5-REACT] runtime=%d at %lldms", ok, since_launch_ms());
+diff --git a/native/ps5/network_platform.cpp b/native/ps5/network_platform.cpp
+index fcc9c6b..203fd6e 100644
+--- a/native/ps5/network_platform.cpp
++++ b/native/ps5/network_platform.cpp
+@@ -6,6 +6,8 @@
+ #include "app_config.hpp"
+ #include "filesystem_access.hpp"
+ #include "platform/ps5/system.hpp"
++#include <cstdio>
++#include <string>
+ #include <unistd.h>
+ #if PS5_REACT_NETWORKING
+ extern "C" {
+@@ -15,13 +17,86 @@ int sceNetPoolCreate(const char*, int, int);
+ int sceNetPoolDestroy(int);
+ }
+ namespace network {
+-namespace { int pool = -1; bool initialized = false; }
+-bool platform_start(std::string& error) {
+-  if (!console_filesystem_accessible()) {
+-    error = "native networking requires successful console filesystem elevation"; return false;
++namespace {
++int pool = -1; bool initialized = false;
++#ifndef PS5_REACT_SYSTEM_CA_STORE  // the host test (tools/test_network_platform.py) points it at a file of its own
++#define PS5_REACT_SYSTEM_CA_STORE "/system/common/cert/CA_LIST.cer"
++#endif
++constexpr const char* kSystemStore = PS5_REACT_SYSTEM_CA_STORE;
++constexpr const char* kCertificate = "-----BEGIN CERTIFICATE-----";
++char store[256] = PS5_REACT_SYSTEM_CA_STORE;
++
++bool read_file(const char* path, std::string& out) {
++  FILE* file = std::fopen(path, "rb");
++  if (!file) return false;
++  out.clear();
++  char buffer[16384];
++  std::size_t n;
++  while ((n = std::fread(buffer, 1, sizeof buffer, file)) > 0) out.append(buffer, n);
++  const bool ok = !std::ferror(file);
++  std::fclose(file);
++  return ok;
++}
++
++// Old firmwares' store lacks roots that sites moved to since (4.03 fails GitHub and the cover servers).
++// The app ships Mozilla's (certs/cacert.pem); both go into one file in the cache, passed to curl by path
++// so each transfer pool loads one store and reuses it. Anything missing keeps the system store alone.
++void merge_certificates() {
++  char bundle[256], merged[256];
++  std::string system, extra, current;
++  if (!resolve_filesystem_path("/app0/certs/cacert.pem", bundle, sizeof bundle) ||
++      !resolve_filesystem_path("/cache0/ca-bundle.pem", merged, sizeof merged)) {
++    hui::sys::log("[PS5-REACT] certificates: no path for the bundle; system store only"); return;
++  }
++  if (!read_file(bundle, extra) || extra.find(kCertificate) == std::string::npos) {
++    hui::sys::log("[PS5-REACT] certificates: %s unreadable; system store only", bundle); return;
++  }
++  if (!read_file(kSystemStore, system) || system.find(kCertificate) == std::string::npos) {
++    hui::sys::log("[PS5-REACT] certificates: the system store is not PEM; system store only"); return;
++  }
++  if (system.back() != '\n') system += '\n';
++  system += extra;
++  extra = std::string();
++  if (!read_file(merged, current) || current != system) {
++    const std::string temporary = std::string(merged) + ".tmp";
++    bool written = false;
++    if (FILE* file = std::fopen(temporary.c_str(), "wb")) {
++      written = std::fwrite(system.data(), 1, system.size(), file) == system.size();
++      written = std::fclose(file) == 0 && written;
++    }
++    if (!written || std::rename(temporary.c_str(), merged) != 0) {
++      std::remove(temporary.c_str());
++      hui::sys::log("[PS5-REACT] certificates: cannot write %s; system store only", merged); return;
++    }
+   }
+-  if (access("/system/common/cert/CA_LIST.cer", R_OK) != 0) {
+-    error = "native networking cannot read the system certificate store"; return false;
++  std::snprintf(store, sizeof store, "%s", merged);
++  hui::sys::log("[PS5-REACT] certificates: system store + bundle, %zu bytes", system.size());
++}
++
++// Without console filesystem elevation a title still has its sockets and DNS (the elevation request
++// itself goes over them) but not the system store, which sits outside its sandbox. The bundle the app
++// ships is in /app0, which the sandbox reads, so it serves alone: pictures and requests keep working
++// when the elevation helper never answers (Ghost VR 1.4.10: "filesystem access status=9 path=helper"
++// left every cover blank). Only what needs /data still waits on elevation. No bundle: as before.
++bool bundle_alone(const char* why) {
++  char bundle[256];
++  std::string text;
++  if (!resolve_filesystem_path("/app0/certs/cacert.pem", bundle, sizeof bundle) || !read_file(bundle, text) ||
++      text.find(kCertificate) == std::string::npos)
++    return false;
++  std::snprintf(store, sizeof store, "%s", bundle);
++  hui::sys::log("[PS5-REACT] certificates: the app's bundle alone (%s), %zu bytes", why, text.size());
++  return true;
++}
++}
++bool platform_start(std::string& error) {
++  const bool elevated = console_filesystem_accessible();
++  if (elevated && access(kSystemStore, R_OK) == 0) {
++    merge_certificates();
++  } else if (!bundle_alone(elevated ? "the system store is unreadable" : "no console filesystem elevation")) {
++    error = elevated ? "native networking cannot read the system certificate store"
++                     : "native networking requires successful console filesystem elevation";
++    return false;
+   }
+   initialized = sceNetInit() == 0;
+   pool = sceNetPoolCreate("ps5-react-http", 1024*1024, 0);
+@@ -36,7 +111,7 @@ void platform_stop() {
+   if (initialized) sceNetTerm();
+   pool = -1; initialized = false;
+ }
+-const char* ca_path() { return "/system/common/cert/CA_LIST.cer"; }
++const char* ca_path() { return store; }
+ // The title's heap (platform app_heap.c), so download telemetry shows how close it runs.
+ extern "C" void hui_heap_stats(std::size_t* live_bytes, std::size_t* peak_bytes, std::size_t* blocks, std::size_t* failures);
+ extern "C" void hui_heap_capacity(std::size_t* size, std::size_t* flexible_before, std::size_t* flexible_after);
+diff --git a/native/ps5/payloads/relauncher.c b/native/ps5/payloads/relauncher.c
+index 4071c21..ef563be 100644
+--- a/native/ps5/payloads/relauncher.c
++++ b/native/ps5/payloads/relauncher.c
+@@ -6,11 +6,16 @@
+ // pkg-installer.elf, the engine sends this program to the payload loader (127.0.0.1:9021) right before
+ // the app closes, and it outlives the app.
+ //
+-// Request lines: "RLA1", the title ID. Answers "ready" once the request is read; nothing after, since
+-// the app that sent it is closing.
++// Request lines: "RLA1", the title ID: opens that title again once it has closed. Or "RLA2", the closing
++// title's ID, then another title's ID: opens the other one once the first has closed (a launcher handing
++// over to an app). A title ShadowMountPlus has not put on the home screen yet (it scans only while no
++// title runs) gets up to REGISTER_TIMEOUT_MS to appear in /user/app first. Answers "ready" once the
++// request is read; nothing after, since the app that sent it is closing.
+ #include <signal.h>
++#include <stdio.h>
+ #include <stdint.h>
+ #include <string.h>
++#include <sys/stat.h>
+ #include <unistd.h>
+ 
+ typedef struct {
+@@ -28,6 +33,8 @@ int sceLncUtilLaunchApp(const char* title_id, const char** argv, LncAppParam* pa
+ #define CLOSE_TIMEOUT_MS 30000
+ #define POLL_MS 100
+ #define SETTLE_MS 500
++#define REGISTER_TIMEOUT_MS 90000
++#define LAUNCH_TRIES 8
+ 
+ static int read_line(char* line, size_t capacity) {
+   size_t length = 0;
+@@ -47,11 +54,20 @@ static int valid_title(const char* id) {
+   return 1;
+ }
+ 
++static int registered(const char* title) {
++  char path[64];
++  struct stat st;
++  snprintf(path, sizeof path, "/user/app/%s", title);
++  return stat(path, &st) == 0;
++}
++
+ int main(void) {
+   // The app's end of the connection goes away with it.
+   signal(SIGPIPE, SIG_IGN);
+-  char magic[8], title[16];
+-  if (!read_line(magic, sizeof magic) || strcmp(magic, "RLA1") || !read_line(title, sizeof title) || !valid_title(title)) return 1;
++  char magic[8], title[16], target[16];
++  if (!read_line(magic, sizeof magic) || !read_line(title, sizeof title) || !valid_title(title)) return 1;
++  if (!strcmp(magic, "RLA1")) strcpy(target, title);
++  else if (strcmp(magic, "RLA2") || !read_line(target, sizeof target) || !valid_title(target)) return 1;
+   write(STDOUT_FILENO, "ready\n", 6);
+ 
+   for (int waited = 0; sceLncUtilGetAppId(title) >= 0; waited += POLL_MS) {
+@@ -59,9 +75,20 @@ int main(void) {
+     usleep(POLL_MS * 1000);
+   }
+   usleep(SETTLE_MS * 1000);
++  if (!registered(target)) {
++    for (int waited = 0; !registered(target); waited += POLL_MS) {
++      if (waited >= REGISTER_TIMEOUT_MS) return 1;
++      usleep(POLL_MS * 1000);
++    }
++    usleep(4 * SETTLE_MS * 1000);  // the tile's metadata lands just after the folder
++  }
+ 
+   sceUserServiceInitialize(NULL);
+   LncAppParam param = {sizeof param, 0, 0, 0, 0};
+   sceUserServiceGetForegroundUser((int*)&param.user_id);
+-  return sceLncUtilLaunchApp(title, NULL, &param) < 0;
++  for (int i = 0; i < LAUNCH_TRIES; ++i) {
++    if (sceLncUtilLaunchApp(target, NULL, &param) >= 0 || sceLncUtilGetAppId(target) >= 0) return 0;
++    usleep(1000 * 1000);
++  }
++  return 1;
+ }
+diff --git a/native/ps5/relaunch.cpp b/native/ps5/relaunch.cpp
+index 3bc6787..d8dec5a 100644
+--- a/native/ps5/relaunch.cpp
++++ b/native/ps5/relaunch.cpp
+@@ -8,17 +8,25 @@
+ #include <cstring>
+ #include <string>
+ 
+-// relauncher.elf (native/ps5/payloads/relauncher.c) waits for this title to close and opens it again.
+-// It answers "ready" once it has the request, which is the proof the app needs before it closes.
+-bool host::arrange_relaunch(char* error, std::size_t size) {
++// relauncher.elf (native/ps5/payloads/relauncher.c) waits for this title to close and opens it again,
++// or opens `other` instead. It answers "ready" once it has the request, which is the proof the app needs
++// before it closes.
++bool host::arrange_relaunch(const char* other, char* error, std::size_t size) {
+   std::string reason;
+-  const int socket = payload_loader::send("relauncher.elf", std::string("RLA1\n") + PS5_REACT_TITLE + "\n", 3'000'000, "relaunch", reason);
++  const std::string request = other && *other && std::strcmp(other, PS5_REACT_TITLE)
++      ? std::string("RLA2\n") + PS5_REACT_TITLE + "\n" + other + "\n"
++      : std::string("RLA1\n") + PS5_REACT_TITLE + "\n";
++  const int socket = payload_loader::send("relauncher.elf", request, 3'000'000, "relaunch", reason);
+   if (socket >= 0) {
++    // The request is sent once the loader took the connection. What comes back depends on the loader:
++    // relauncher.elf's "ready", nothing, or the loader's own bytes (the console's on 11-17 answered
++    // something else, and the title opened all the same), so no answer decides it. Waiting a second at
++    // most for one keeps the close quick and gives the payload time to read the request.
++    payload_loader::receive_timeout(socket, 1'000'000);
+     char answer[16] = {};
+-    const int count = payload_loader::receive(socket, answer, sizeof answer - 1);
++    payload_loader::receive(socket, answer, sizeof answer - 1);
+     payload_loader::close(socket);
+-    if (count > 0 && !std::strncmp(answer, "ready\n", 6)) return true;
+-    reason = "relaunch: relauncher.elf did not answer";
++    return true;
+   }
+   std::snprintf(error, size, "%s", reason.c_str());
+   return false;
 diff --git a/native/shared/damage_tracker.cpp b/native/shared/damage_tracker.cpp
 index fcc7a8b..c370a9d 100644
 --- a/native/shared/damage_tracker.cpp
@@ -369,10 +1163,10 @@ index a016819..b04b8e7 100644
    bool one_to_one(int surface_width, int surface_height) const;
    void upload_changed_rows(const std::uint32_t* argb, std::span<const ERRect> damage,
 diff --git a/native/shared/host_api.cpp b/native/shared/host_api.cpp
-index 83f2531..7ea97c4 100644
+index 83f2531..3a829f4 100644
 --- a/native/shared/host_api.cpp
 +++ b/native/shared/host_api.cpp
-@@ -1,6 +1,9 @@
+@@ -1,7 +1,11 @@
  // Copyright (C) 2026 half144 and PS5 React contributors
  // SPDX-License-Identifier: GPL-3.0-or-later
  // Additional attribution term: see LICENSE-ATTRIBUTION.
@@ -380,9 +1174,19 @@ index 83f2531..7ea97c4 100644
 +#include "digest.hpp"
 +#include <openssl/evp.h>
  #include "host_api.hpp"
++#include "shared_files.hpp"
  #include "text_shaper.hpp"
  
-@@ -116,6 +119,34 @@ JSValue fs_stat(JSContext* ctx, JSValueConst, int, JSValueConst* argv) {
+ extern "C" {
+@@ -77,6 +81,7 @@ JSValue entry(JSContext* ctx, const char* name, const struct stat& st) {
+   JS_SetPropertyStr(ctx, object, "modified", JS_NewFloat64(ctx, modified_ms(st)));
+   JS_SetPropertyStr(ctx, object, "device", JS_NewString(ctx, std::to_string(st.st_dev).c_str()));
+   JS_SetPropertyStr(ctx, object, "inode", JS_NewString(ctx, std::to_string(st.st_ino).c_str()));
++  JS_SetPropertyStr(ctx, object, "mode", JS_NewInt32(ctx, static_cast<std::int32_t>(st.st_mode & 07777)));
+   return object;
+ }
+ 
+@@ -116,6 +121,34 @@ JSValue fs_stat(JSContext* ctx, JSValueConst, int, JSValueConst* argv) {
    return entry(ctx, base_name(path.app()), st);
  }
  
@@ -417,7 +1221,62 @@ index 83f2531..7ea97c4 100644
  JSValue fs_read_file(JSContext* ctx, JSValueConst, int, JSValueConst* argv) {
    Path path(ctx, argv[0]);
    const int fd = path ? open(path.real(), O_RDONLY) : -1;
-@@ -452,10 +483,52 @@ JSValue namespace_object(JSContext* ctx, const char* space, const Function (&fun
+@@ -169,7 +202,7 @@ JSValue fs_write_file(JSContext* ctx, JSValueConst, int, JSValueConst* argv) {
+   // A state file saved then renamed over the old one must reach the disk first, or a power cut or
+   // forced close right after can leave it empty under its final name.
+   const int sync = JS_ToBool(ctx, argv[3]);
+-  const int fd = open(path.real(), O_WRONLY | O_CREAT | (append > 0 ? O_APPEND : O_TRUNC), 0644);
++  const int fd = shared_files::open_file(path.real(), O_WRONLY | (append > 0 ? O_APPEND : O_TRUNC));
+   bool ok = fd >= 0;
+   for (std::size_t written = 0; ok && written < length;) {
+     const ssize_t count = write(fd, text + written, length - written);
+@@ -186,12 +219,12 @@ JSValue fs_write_file(JSContext* ctx, JSValueConst, int, JSValueConst* argv) {
+ bool make_directories(char* path) {
+   for (char* slash = std::strchr(path + 1, '/'); slash; slash = std::strchr(slash + 1, '/')) {
+     *slash = '\0';
+-    const bool ok = mkdir(path, 0755) == 0 || errno == EEXIST;
++    const bool ok = shared_files::make_folder(path) || errno == EEXIST;
+     *slash = '/';
+     if (!ok) return false;
+   }
+   struct stat st;
+-  if (mkdir(path, 0755) == 0) return true;
++  if (shared_files::make_folder(path)) return true;
+   if (errno != EEXIST || stat(path, &st) != 0) return false;
+   errno = ENOTDIR;
+   return S_ISDIR(st.st_mode);
+@@ -202,7 +235,7 @@ JSValue fs_mkdir(JSContext* ctx, JSValueConst, int, JSValueConst* argv) {
+   if (!path) return path.error("fs.mkdir");
+   char real[PATH_MAX];
+   std::strcpy(real, path.real());
+-  const bool ok = JS_ToBool(ctx, argv[1]) > 0 ? make_directories(real) : mkdir(real, 0755) == 0;
++  const bool ok = JS_ToBool(ctx, argv[1]) > 0 ? make_directories(real) : shared_files::make_folder(real);
+   return ok ? JS_UNDEFINED : path.error("fs.mkdir");
+ }
+ 
+@@ -402,11 +435,19 @@ JSValue pad_state(JSContext* ctx, JSValueConst, int, JSValueConst*) {
+   return state;
+ }
+ 
++// exit(false) closes; exit(true) closes and opens this app again; exit("PPSA01234") closes and opens
++// that title once this one has closed.
+ JSValue request_exit(JSContext* ctx, JSValueConst, int, JSValueConst* argv) {
+   exit_requested = true;
+-  if (!JS_ToBool(ctx, argv[0])) return JS_UNDEFINED;
+   char error[256] = "";
+-  return host::arrange_relaunch(error, sizeof error) ? JS_TRUE : JS_NewString(ctx, error);
++  if (JS_IsString(argv[0])) {
++    const char* other = JS_ToCString(ctx, argv[0]);
++    const bool ok = other && host::arrange_relaunch(other, error, sizeof error);
++    if (other) JS_FreeCString(ctx, other);
++    return ok ? JS_TRUE : JS_NewString(ctx, error[0] ? error : "open: no title");
++  }
++  if (!JS_ToBool(ctx, argv[0])) return JS_UNDEFINED;
++  return host::arrange_relaunch(nullptr, error, sizeof error) ? JS_TRUE : JS_NewString(ctx, error);
+ }
+ 
+ struct Function {
+@@ -452,10 +493,52 @@ JSValue namespace_object(JSContext* ctx, const char* space, const Function (&fun
    return object;
  }
  
@@ -471,7 +1330,7 @@ index 83f2531..7ea97c4 100644
    {"rename", fs_rename, 2}, {"chmod", fs_chmod, 2}, {"mounts", fs_mounts, 0}, {"diskUsage", fs_disk_usage, 1},
  };
  constexpr Function kDevice[] = {{"info", device_info, 0}};
-@@ -466,6 +539,7 @@ constexpr Function kPad[] = {
+@@ -466,6 +549,7 @@ constexpr Function kPad[] = {
  };
  constexpr Function kPower[] = {{"keepAwake", power_keep_awake, 1}};
  constexpr Function kText[] = {{"setLanguage", text_set_language, 1}};
@@ -479,7 +1338,7 @@ index 83f2531..7ea97c4 100644
  constexpr Function kRoot[] = {{"notify", notify, 2}, {"openURL", open_url, 1}, {"exit", request_exit, 1}};
  } // namespace
  
-@@ -482,12 +556,14 @@ void ps5_react_install_host_api(JSContext* ctx) {
+@@ -482,12 +566,14 @@ void ps5_react_install_host_api(JSContext* ctx) {
    JS_SetPropertyStr(ctx, api, "pad", namespace_object(ctx, "pad", kPad));
    JS_SetPropertyStr(ctx, api, "power", namespace_object(ctx, "power", kPower));
    JS_SetPropertyStr(ctx, api, "text", namespace_object(ctx, "text", kText));
@@ -494,6 +1353,24 @@ index 83f2531..7ea97c4 100644
    JSValue global = JS_GetGlobalObject(ctx);
    JS_SetPropertyStr(ctx, global, "__ps5ReactNative", api);
    JS_FreeValue(ctx, global);
+diff --git a/native/shared/host_api.hpp b/native/shared/host_api.hpp
+index e4c0bc9..101782f 100644
+--- a/native/shared/host_api.hpp
++++ b/native/shared/host_api.hpp
+@@ -143,9 +143,10 @@ struct CallScope {
+   explicit CallScope(const char* name) : outer(current_call.exchange(name)) {}
+   ~CallScope() { current_call = outer; }
+ };
+-// Opens the app again once it has closed: PS5 sends relauncher.elf to the payload loader, the desktop
+-// preview runs itself again. False with a reason in `error` (at most `size` bytes) when it cannot.
+-bool arrange_relaunch(char* error, std::size_t size);
++// Opens the app again once it has closed, or the title `other` (a title ID; null for this app): PS5 sends
++// relauncher.elf to the payload loader, the desktop preview runs itself again (and only logs `other`).
++// False with a reason in `error` (at most `size` bytes) when it cannot.
++bool arrange_relaunch(const char* other, char* error, std::size_t size);
+ 
+ struct DeviceInfo {
+   char model[64] = "";
 diff --git a/native/shared/image_api.cpp b/native/shared/image_api.cpp
 index 9dec36a..3de44a1 100644
 --- a/native/shared/image_api.cpp
@@ -512,10 +1389,34 @@ index 9dec36a..3de44a1 100644
        result.ready = false; result.failed = true; result.pixels = nullptr;
        result.error = "Image.load: the engine image registry is full";
 diff --git a/native/shared/image_loader.cpp b/native/shared/image_loader.cpp
-index 880a0e9..a05c7d5 100644
+index 880a0e9..8073dfd 100644
 --- a/native/shared/image_loader.cpp
 +++ b/native/shared/image_loader.cpp
-@@ -622,6 +622,16 @@ public:
+@@ -385,6 +385,7 @@ class DiskCache {
+ public:
+   void open(const std::string& directory) {
+     directory_ = directory;
++    limit_ = directory_.rfind("/download0/", 0) == 0 ? kSandboxDiskCacheBytes : kDiskCacheBytes;
+     if (directory_.empty() || !make_directories(directory_)) { directory_.clear(); return; }
+     files_.clear(); total_ = 0;
+     if (DIR* dir = opendir(directory_.c_str())) {
+@@ -483,13 +484,14 @@ private:
+   }
+   // Least recently used files go first once the directory is over its cap.
+   void trim() {
+-    while (total_ > kDiskCacheBytes && !files_.empty()) {
++    while (total_ > limit_ && !files_.empty()) {
+       auto oldest = std::min_element(files_.begin(), files_.end(), [](const File& a, const File& b) { return a.used < b.used; });
+       remove(std::string(oldest->name));
+     }
+   }
+ 
+   std::string directory_;
++  std::size_t limit_ = kDiskCacheBytes;
+   std::vector<File> files_;
+   std::size_t total_ = 0;
+ };
+@@ -622,6 +624,16 @@ public:
      return out;
    }
  
@@ -532,7 +1433,7 @@ index 880a0e9..a05c7d5 100644
  private:
    static std::size_t bytes(const Entry& entry) { return static_cast<std::size_t>(entry.width) * entry.height * 4; }
  
-@@ -1005,6 +1015,7 @@ Service service;
+@@ -1005,6 +1017,7 @@ Service service;
  bool start(const std::string& cache_directory) { return service.start(cache_directory); }
  void stop(void (*evict)(std::uint32_t)) { service.stop(evict); }
  void discard(std::uint32_t id, const std::string& reason) { service.discard(id, reason); }
@@ -540,7 +1441,7 @@ index 880a0e9..a05c7d5 100644
  std::uint32_t load(const std::string& url, int width, int height, Fit fit, bool prefetch, Result& result,
                     std::string& error) {
    return service.load(url, width, height, fit, prefetch, result, error);
-@@ -1060,6 +1071,7 @@ std::uint32_t load(const std::string& url, int, int, Fit, bool, Result&, std::st
+@@ -1060,6 +1073,7 @@ std::uint32_t load(const std::string& url, int, int, Fit, bool, Result&, std::st
  void release(std::uint32_t, bool) {}
  void warm(std::vector<std::string>) {}
  std::vector<Result> poll(void (*)(std::uint32_t)) { return {}; }
@@ -549,10 +1450,20 @@ index 880a0e9..a05c7d5 100644
  void set_cache_bytes(std::size_t) {}
  void hold_memory(bool) {}
 diff --git a/native/shared/image_loader.hpp b/native/shared/image_loader.hpp
-index 992e7ca..d4cf16e 100644
+index 992e7ca..9a7a4ab 100644
 --- a/native/shared/image_loader.hpp
 +++ b/native/shared/image_loader.hpp
-@@ -64,6 +64,9 @@ void warm(std::vector<std::string> urls);
+@@ -24,6 +24,9 @@ constexpr std::size_t kMaxEncodedBytes = 4 * 1024 * 1024;
+ constexpr std::size_t kEncodedCacheBytes = 4 * 1024 * 1024;
+ // Encoded responses kept on disk between launches; entries older than a week are fetched again.
+ constexpr std::size_t kDiskCacheBytes = 256 * 1024 * 1024;
++// A title without console filesystem elevation caches in its own download0 (/cache0 resolves there), which
++// param.json's downloadDataSize keeps small (Ghost VR: 256 MiB for everything): covers get a quarter of that.
++constexpr std::size_t kSandboxDiskCacheBytes = 64 * 1024 * 1024;
+ // While memory is held (see hold_memory) or the heap is above kPressurePercent of its size, unused
+ // decoded images are kept to kLowCacheBytes and encoded bytes to kLowEncodedBytes; a decode that would
+ // take the heap past kCeilingPercent is refused and tried again later. Images re-decode when shown.
+@@ -64,6 +67,9 @@ void warm(std::vector<std::string> urls);
  std::vector<Result> poll(void (*evict)(std::uint32_t id));
  // Turns a ready image the caller could not use into a failure, freeing its pixels.
  void discard(std::uint32_t id, const std::string& reason);
@@ -562,6 +1473,67 @@ index 992e7ca..d4cf16e 100644
  // Heap the loader holds now: encoded bytes (transfers, decode queue, encoded cache) and decoded pixels.
  struct Memory { std::size_t encoded = 0, decoded = 0; };
  Memory memory();
+diff --git a/native/shared/network.cpp b/native/shared/network.cpp
+index d4fe5d6..22aeee9 100644
+--- a/native/shared/network.cpp
++++ b/native/shared/network.cpp
+@@ -2,6 +2,7 @@
+ // SPDX-License-Identifier: GPL-3.0-or-later
+ // Additional attribution term: see LICENSE-ATTRIBUTION.
+ #include "network.hpp"
++#include "shared_files.hpp"
+ #include "digest.hpp"
+ #include "thread_name.hpp"
+ #ifdef PROSPERO
+@@ -331,6 +332,17 @@ std::string system_error(const char* action) {
+   return std::string(action) + ": " + std::strerror(errno);
+ }
+ 
++// What a stat answer says, for an error that refuses a file on it: a console's answer can differ from the
++// host's (a 14.23 title's fstat names owner 0 for its own files), and the refusal should say which part did.
++std::string describe(const struct stat& st) {
++  char text[160];
++  std::snprintf(text, sizeof text, "mode 0%o links %llu device %#llx inode %llu owner %u size %lld",
++                static_cast<unsigned>(st.st_mode), static_cast<unsigned long long>(st.st_nlink),
++                static_cast<unsigned long long>(st.st_dev), static_cast<unsigned long long>(st.st_ino),
++                static_cast<unsigned>(st.st_uid), static_cast<long long>(st.st_size));
++  return text;
++}
++
+ bool storage_matches(Job& job) {
+   if (job.root_fd < 0) return true;
+   const auto now = Clock::now().time_since_epoch().count();
+@@ -1184,7 +1196,8 @@ bool Service::prepare(Job& job) {
+     job.fail("destination already exists or cannot be inspected; choose a new destination"); return false;
+   }
+   const std::string partial = job.request.destination+".part";
+-  job.fd = open(partial.c_str(), O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
++  // The download is the games' and gv-tool's to read as much as the app's (shared_files.hpp).
++  job.fd = shared_files::open_file(partial.c_str(), O_RDWR | O_EXCL | O_NOFOLLOW);
+   if (job.fd < 0 && errno == EEXIST && job.request.resume && job.ranged) {
+     job.fd = open(partial.c_str(), O_RDWR | O_NOFOLLOW);
+     const int meta = open((job.request.destination+".resume").c_str(), O_RDONLY | O_NOFOLLOW);
+@@ -1206,10 +1219,18 @@ bool Service::prepare(Job& job) {
+     if (job.committed && job.etag.empty() && job.sources.empty() && !check_sample(job)) return false;
+   }
+   if (job.fd < 0) { job.fail(system_error("open partial file (parent must exist; existing partial files require a valid checkpoint)")); return false; }
++  // Shared means more than one link. A 14.23 title is told 0 links (and owner 0) for every file, its own new
++  // one too, where the drive has 1: every download stopped here with "links 0" (Ghost VR, 12-24).
+   struct stat partial_stat;
+-  if (fstat(job.fd, &partial_stat) != 0 || !S_ISREG(partial_stat.st_mode) || partial_stat.st_nlink != 1 ||
++  if (fstat(job.fd, &partial_stat) != 0 || !S_ISREG(partial_stat.st_mode) || partial_stat.st_nlink > 1 ||
+       (job.root_fd >= 0 && partial_stat.st_dev != job.root_stat.st_dev)) {
+-    job.fail("partial file must be a regular, unshared file on the selected storage"); return false;
++    const int error = errno;
++    struct stat named{};
++    std::string seen = "partial file must be a regular, unshared file on the selected storage (descriptor: " +
++      (fstat(job.fd, &partial_stat) == 0 ? describe(partial_stat) : std::string("fstat ") + std::strerror(error)) +
++      "; path: " + (stat(partial.c_str(), &named) == 0 ? describe(named) : std::string("stat ") + std::strerror(errno));
++    if (job.root_fd >= 0) seen += "; storage device " + describe(job.root_stat);
++    job.fail(seen + ")"); return false;
+   }
+   // Establish ownership and a recoverable empty checkpoint before accepting file bytes.
+   job.checkpoint_ready = true;
 diff --git a/native/shared/screenshot.cpp b/native/shared/screenshot.cpp
 index 479d45a..fcee9b5 100644
 --- a/native/shared/screenshot.cpp
@@ -586,6 +1558,47 @@ index 479d45a..fcee9b5 100644
    const int width = source_width / step, height = source_height / step, row = (width * 3 + 3) & ~3;
    if (!pixels || width <= 0 || height <= 0) return false;
    FILE* file = std::fopen(path, "wb");
+diff --git a/native/shared/shared_files.hpp b/native/shared/shared_files.hpp
+new file mode 100644
+index 0000000..74a4890
+--- /dev/null
++++ b/native/shared/shared_files.hpp
+@@ -0,0 +1,35 @@
++#pragma once
++
++// What the app makes outside its sandbox is open to every user, as archives.cpp's extractions are. On a console
++// the app, the payloads it starts (elfldr's, user 0) and the games it sets up run as different users, and since
++// 14.23 none of them can override the others' permission bits: a payload was refused a file in a 0755 folder the
++// app made (EACCES), and a game can't read a 0600 download. chmod by path after the create, whatever the umask
++// (a title has no umask(): only libkernel_sys has it), and only on what this call made: an existing file or
++// folder keeps its owner's choice. A refused chmod never fails the create; the file is still made.
++#include <fcntl.h>
++#include <sys/stat.h>
++#include <cerrno>
++
++namespace shared_files {
++
++inline constexpr mode_t folder_mode = 0777, file_mode = 0666;
++
++// mkdir that opens what it made; false with errno as mkdir's (EEXIST when it was there).
++inline bool make_folder(const char* path) {
++  if (mkdir(path, folder_mode) != 0) return false;
++  (void)chmod(path, folder_mode);
++  return true;
++}
++
++// open(flags | O_CREAT): a new file is opened to everyone, an existing one is opened as it is.
++inline int open_file(const char* path, int flags) {
++  const int fd = open(path, flags | O_CREAT | O_EXCL, file_mode);
++  if (fd >= 0) {
++    (void)chmod(path, file_mode);
++    return fd;
++  }
++  if (errno != EEXIST || (flags & O_EXCL)) return -1;
++  return open(path, flags & ~O_CREAT);
++}
++
++}  // namespace shared_files
 diff --git a/native/shared/sound_api.cpp b/native/shared/sound_api.cpp
 index 77b32a0..40d1347 100644
 --- a/native/shared/sound_api.cpp
@@ -2200,9 +3213,18 @@ index 4cb51ae..e466b6a 100644
  // Input protocol v1 compatibility: each direction is followed by its legacy action.
  const legacyActions = {up: 'previous', left: 'previous', down: 'next', right: 'next'};
 diff --git a/runtime/js/native.js b/runtime/js/native.js
-index 19ebd7a..a6f70fa 100644
+index 19ebd7a..f866093 100644
 --- a/runtime/js/native.js
 +++ b/runtime/js/native.js
+@@ -17,7 +17,7 @@ function host() {
+ }
+ 
+ /**
+- * @typedef {{name: string, isDirectory: boolean, isFile: boolean, size: number, modified: number}} FileStat
++ * @typedef {{name: string, isDirectory: boolean, isFile: boolean, size: number, modified: number, mode: number}} FileStat
+  *   `modified` is milliseconds since the Unix epoch.
+  * @typedef {{device: string, path: string, type: string}} Mount
+  * @typedef {{id: number, name: string}} User
 @@ -78,6 +78,8 @@ export const FileSystem = {
    /** Removes a file, or a directory with everything in it, without following symbolic links.
     * Synchronous: meant for small app-owned trees. @param {string} path */
@@ -2302,11 +3324,84 @@ index 19ebd7a..a6f70fa 100644
  export const Linking = {
    /** Opens an http(s) URL in the system browser. @param {string} url @returns {boolean} */
    openURL(url) {
+@@ -195,14 +270,18 @@ export const BackHandler = {
+   /**
+    * Closes the app after the current frame, like React Native's BackHandler.exitApp. With `relaunch`,
+    * the app opens again once closed: true when that is arranged; otherwise it only closes, and the
+-   * reason is logged.
+-   * @param {{relaunch?: boolean}} [options]
++   * reason is logged. With `open` (a title ID such as 'PPSA01234'), that title opens once this app has
++   * closed, after waiting for it to reach the home screen if it was just installed.
++   * @param {{relaunch?: boolean, open?: string}} [options]
+    * @returns {boolean}
+    */
+-  exitApp({relaunch = false} = {}) {
+-    const result = host().exit(relaunch);
+-    if (!relaunch) return false;
+-    if (result !== true) console.log(`BackHandler.exitApp: not reopening: ${result}`);
++  exitApp({relaunch = false, open} = {}) {
++    if (open !== undefined && !/^[A-Z]{4}[0-9]{5}$/.test(String(open))) {
++      throw new Error(`BackHandler.exitApp: open takes a title ID like PPSA01234, got '${open}'`);
++    }
++    const result = host().exit(open !== undefined ? String(open) : relaunch);
++    if (!relaunch && open === undefined) return false;
++    if (result !== true) console.log(`BackHandler.exitApp: not ${open ? `opening ${open}` : 'reopening'}: ${result}`);
+     return result === true;
+   },
+   /**
 diff --git a/tools/build_ps5.py b/tools/build_ps5.py
-index edfb57f..4d816d5 100644
+index edfb57f..a425c4a 100644
 --- a/tools/build_ps5.py
 +++ b/tools/build_ps5.py
-@@ -137,10 +137,10 @@ def main():
+@@ -18,6 +18,7 @@ import zipfile
+ from rar_worker import build as build_rar_worker, unrar_source
+ from common import resource_files, ROOT, DEPS, LOCK, run, digest, verify, fetch, app_files, bundle, dependency, stb_image
+ from network_ports import ports, copy_notices
++from ca_bundle import ca_bundle
+ from text_fonts import harfbuzz, sheenbidi
+ 
+ BUILD = ROOT / ".build/starter/ps5"
+@@ -30,6 +31,31 @@ RT_HASH = LOCK["runtimeShim"]["sha256"]
+ BUILTINS_PACKAGE = LOCK["compilerRt"]["package"]
+ BUILTINS_HASH = LOCK["compilerRt"]["sha256"]
+ 
++
++def kernel_sys_only(objects, libs, nm):
++    """Stops the build when the app's own code calls what only libkernel_sys has (openat, fstatat, fchdir...).
++    A title gets libkernel, not libkernel_sys: such a call links, and on the console it is a call to address 0.
++    lstat_compat.c's first build opened files with openat() and Ghost VR died at its first download on 14.23.
++    The static libraries aren't checked: libarchive names four of them on paths archives.cpp never takes."""
++    # Known and left as it is: held_path() runs only once filesystem elevation succeeded, which no 14.23 console
++    # reaches, and whether its fchdir() works after elevation was never seen either way.
++    known = {"filesystem_access.cpp": {"fchdir"}}
++    def names(*args):
++        lines = subprocess.run([nm, *args], capture_output=True, text=True, check=True).stdout.splitlines()
++        return {line.split()[-1] for line in lines if line.strip()}
++    title = set()
++    for name in ("libkernel.so", "libkernel_web.so", "libkernel_stub_weak.so"):
++        if (libs / name).exists():
++            title |= names("-D", "--defined-only", libs / name)
++    only = names("-D", "--defined-only", libs / "libkernel_sys.so") - title
++    source = lambda obj: obj.name.split("-", 1)[-1].removesuffix(".o")   # 7-filesystem_access.cpp.o
++    found = [f"{obj.name}: {', '.join(sorted(hit))}" for obj in objects
++             if (hit := names("-u", obj) & only - known.get(source(obj), set()))]
++    if found:
++        raise RuntimeError("calls only libkernel_sys has, address 0 in a title (use paths, as archives.cpp does): "
++                           + "; ".join(found))
++
++
+ def main():
+     global BUILD, TITLE
+     parser = argparse.ArgumentParser()
+@@ -130,17 +156,17 @@ def main():
+     definitions = next(line.split("=", 1)[1] for line in
+                        (cross / "bridge/engine/CMakeFiles/embedded-react.dir/flags.make").read_text().splitlines()
+                        if line.startswith("C_DEFINES ="))
+-    sources = [ROOT / "native/ps5/native_host.cpp", ROOT / "native/ps5/async_log.cpp", ROOT / "native/ps5/host_platform.cpp", ROOT / "native/ps5/time_compat.c", ROOT / "native/ps5/archive_compat.c",
++    sources = [ROOT / "native/ps5/native_host.cpp", ROOT / "native/ps5/async_log.cpp", ROOT / "native/ps5/host_platform.cpp", ROOT / "native/ps5/time_compat.c", ROOT / "native/ps5/archive_compat.c", ROOT / "native/ps5/fcntl_compat.c", ROOT / "native/ps5/lstat_compat.c",
+                ROOT / "native/ps5/filesystem_access.cpp",
+                ROOT / "native/ps5/elevation_transport.cpp",
+                ROOT / "native/shared/host_api.cpp", ROOT / "native/shared/network.cpp",
                 ROOT / "native/shared/network_api.cpp", ROOT / "native/shared/archives.cpp", ROOT / "native/shared/archive_preflight.cpp", ROOT / "native/shared/rar5_password.cpp", ROOT / "native/shared/archive_writer.cpp", ROOT / "native/shared/archive_api.cpp", ROOT / "native/shared/browser_capture_api.cpp", ROOT / "native/ps5/browser_capture.cpp", ROOT / "native/shared/package_api.cpp", ROOT / "native/ps5/package_installer.cpp", ROOT / "native/ps5/payload_loader.cpp", ROOT / "native/ps5/relaunch.cpp", ROOT / "native/ps5/crash_log.cpp", ROOT / "native/ps5/utf8_locale.cpp", ROOT / "native/ps5/network_platform.cpp",
                 ROOT / "native/shared/image_loader.cpp", ROOT / "native/shared/image_api.cpp",
                 ROOT / "native/shared/sound_api.cpp", generated / "sounds.generated.c",
@@ -2319,7 +3414,7 @@ index edfb57f..4d816d5 100644
                 native / "app_crt.cpp", native / "app_cpp_runtime.cpp"]
      hb = harfbuzz() / "src"
      # HarfBuzz (MIT): OpenType shaping and outline rasterization for runtime text, single-threaded.
-@@ -164,7 +164,7 @@ def main():
+@@ -164,7 +190,7 @@ def main():
          cpp = source.suffix in (".cpp", ".cc")
          flags = ["-std=c++20", "-fno-exceptions", "-fno-rtti"] if cpp else ["-std=c11"]
          warnings = (["-w", "-DHB_TINY", "-DHB_HAS_RASTER"] if source in harfbuzz_sources else
@@ -2328,7 +3423,21 @@ index edfb57f..4d816d5 100644
          run(["sh", hui / "tooling/prospero-clang18", *flags, "-O2", *warnings,
               "-DPROSPERO=1", "-DGL_GLEXT_PROTOTYPES=1", *shlex.split(definitions),
               *[flag for path in includes for flag in ("-I", path)], "-c", source, "-o", obj],
-@@ -226,9 +226,18 @@ def main():
+@@ -177,9 +203,12 @@ def main():
+     pie = BUILD / "llvm-pie.elf"
+     wraps = ["malloc", "calloc", "realloc", "free", "posix_memalign", "malloc_usable_size",
+              "sceSystemServiceHideSplashScreen", "sceKernelDebugOutText",
+-             "nl_langinfo", "___mb_cur_max", "mbrtowc", "wcrtomb"]
++             "nl_langinfo", "___mb_cur_max", "mbrtowc", "wcrtomb",
++             "fcntl",   # fcntl_compat.c: curl's close-on-exec step, refused by 14.23
++             "lstat"]   # lstat_compat.c: refused with EPERM for every path by 14.23 without elevation
+     if access_client:
+         wraps += ["sceNetSocket", "sceNetSetsockopt", "sceNetConnect", "sceNetSend", "sceNetRecv"]
++    kernel_sys_only(objects, libs, llvm / "llvm-nm")
+     run([sdk / "bin/prospero-lld", "-L", libs, "-T", native / "ps5-pie.ld", "--eh-frame-hdr",
+          "--version-script", native / "app-symbols.map", "-e", "_start", "-o", pie,
+          *[f"--wrap={symbol}" for symbol in wraps], "--undefined=ps5_agc_gate2_run", *objects,
+@@ -226,9 +255,18 @@ def main():
      param = json.loads((hui / "sce_sys/param.json").read_text())
      param.update(titleId=TITLE, conceptId=TITLE[4:], contentId=config["contentId"], contentVersion=config["version"])
      param["localizedParameters"]["en-US"]["titleName"] = config["name"]
@@ -2349,10 +3458,132 @@ index edfb57f..4d816d5 100644
      for path in art:
          shutil.copy2(path, app / "sce_sys" / path.name)
      if not any(path.name == "icon0.png" for path in art):
+@@ -245,6 +283,11 @@ def main():
+         target = app / relative
+         target.parent.mkdir(parents=True, exist_ok=True)
+         shutil.copy2(source, target)
++    # Mozilla's roots beside the console's own store, which old firmwares let fall behind (network_platform.cpp).
++    shutil.rmtree(app / "certs", ignore_errors=True)
++    if network_ports:
++        (app / "certs").mkdir()
++        shutil.copy2(ca_bundle(), app / "certs/cacert.pem")
+     fonts = sorted((generated / "fonts").glob("*"))
+     if fonts:
+         (app / "fonts").mkdir()
+@@ -265,6 +308,8 @@ def main():
+     stb = (stb_image() / "stb_image.h").read_text()
+     (notices / "stb_image-LICENSE").write_text(stb[stb.index("This software is available under 2 licenses"):])
+     copy_notices(compatibility_client, notices / "networking")
++    (notices / "cacert-MPL-2.0.txt").unlink(missing_ok=True)
++    if network_ports: shutil.copy2(ROOT / "licenses/MPL-2.0.txt", notices / "cacert-MPL-2.0.txt")
+     shutil.copy2(compatibility_client / "LICENSE", notices / "networking-compat-LICENSE")
+     for entry in json.loads((ROOT / "licenses/archives-SOURCES.json").read_text()):
+         source = ROOT / "licenses" / entry["file"]
+diff --git a/tools/ca_bundle.py b/tools/ca_bundle.py
+new file mode 100644
+index 0000000..8c66a27
+--- /dev/null
++++ b/tools/ca_bundle.py
+@@ -0,0 +1,71 @@
++# Copyright (C) 2026 half144 and PS5 React contributors
++# SPDX-License-Identifier: GPL-3.0-or-later
++# Additional attribution term: see LICENSE-ATTRIBUTION.
++"""Mozilla's root certificates as curl publishes them (MPL-2.0), pinned in the lock file.
++
++Old firmwares' own certificate store lacks roots that sites use today; networking apps ship this
++bundle and the console merges it with the system store at start (native/ps5/network_platform.cpp).
++`python3 tools/ca_bundle.py` pins the newest dated copy from curl.se, after the same checks a build runs.
++"""
++import base64
++import binascii
++import json
++import re
++import ssl
++import sys
++import urllib.request
++from common import DEPS, LOCK, ROOT, digest, fetch
++
++PAGE = "https://curl.se/docs/caextract.html"
++BLOCK = re.compile(rb"-----BEGIN CERTIFICATE-----\r?\n(.+?)-----END CERTIFICATE-----", re.S)
++
++
++def validate(path):
++    """Every block decodes, OpenSSL loads every one, and the count looks like Mozilla's store."""
++    data = path.read_bytes()
++    if len(data) > 1024 * 1024 or b"\0" in data:
++        raise RuntimeError(f"{path.name}: not a PEM bundle")
++    blocks = BLOCK.findall(data)
++    if data.count(b"-----BEGIN") != len(blocks) or not 100 <= len(blocks) <= 400:
++        raise RuntimeError(f"{path.name}: {len(blocks)} certificates, expected 100-400")
++    try:
++        for block in blocks: base64.b64decode(block, validate=False)
++    except binascii.Error as error:
++        raise RuntimeError(f"{path.name}: undecodable certificate: {error}")
++    loaded = ssl.create_default_context(cafile=str(path)).cert_store_stats()["x509_ca"]
++    if loaded != len(blocks):
++        raise RuntimeError(f"{path.name}: OpenSSL loaded {loaded} of {len(blocks)} certificates")
++    return len(blocks)
++
++
++def ca_bundle():
++    item = LOCK["caBundle"]
++    path = fetch(item["url"], DEPS / "ca-bundle" / f"cacert-{item['version']}.pem", item["sha256"])
++    validate(path)
++    return path
++
++
++def update():
++    with urllib.request.urlopen(PAGE, timeout=60) as page:
++        dates = sorted(set(re.findall(r"cacert-(\d{4}-\d{2}-\d{2})\.pem", page.read().decode())))
++    if not dates: raise RuntimeError(f"No dated bundle listed on {PAGE}")
++    version = dates[-1]
++    url = f"https://curl.se/ca/cacert-{version}.pem"
++    path = DEPS / "ca-bundle" / f"cacert-{version}.pem"
++    path.parent.mkdir(parents=True, exist_ok=True)
++    with urllib.request.urlopen(url, timeout=120) as source:
++        path.write_bytes(source.read())
++    count = validate(path)
++    lock_path = ROOT / "dependencies.lock.json"
++    lock = json.loads(lock_path.read_text())
++    previous = lock.get("caBundle", {}).get("version")
++    lock["caBundle"] = {"version": version, "url": url, "sha256": digest(path)}
++    lock_path.write_bytes((json.dumps(lock, indent=2) + "\n").encode())
++    print(f"caBundle {previous} -> {version}: {count} certificates")
++
++
++if __name__ == "__main__":
++    if sys.argv[1:] not in ([], ["--check"]):
++        sys.exit("usage: ca_bundle.py [--check]")
++    if sys.argv[1:] == ["--check"]: print(f"{ca_bundle().name}: {validate(ca_bundle())} certificates")
++    else: update()
+diff --git a/tools/cli.py b/tools/cli.py
+index 547ed4a..d84e10d 100644
+--- a/tools/cli.py
++++ b/tools/cli.py
+@@ -57,6 +57,10 @@ def desktop(app, test=False, target="ps5-react-preview"):
+         run(["python3", ROOT / "tools/test_resources.py"], log=ROOT / ".build/resource-test.log")
+         run(["python3", ROOT / "tools/test_archives.py"], log=ROOT / ".build/archive-test.log")
+         run(["python3", ROOT / "tools/test_network.py"], log=ROOT / ".build/network-test.log")
++        run(["python3", ROOT / "tools/test_network_platform.py"], log=ROOT / ".build/network-platform-test.log")
++        run(["python3", ROOT / "tools/test_fcntl_compat.py"], log=ROOT / ".build/fcntl-compat-test.log")
++        run(["python3", ROOT / "tools/test_lstat_compat.py"], log=ROOT / ".build/lstat-compat-test.log")
++        run(["python3", ROOT / "tools/test_shared_files.py"], log=ROOT / ".build/shared-files-test.log")
+         run(["python3", ROOT / "tools/test_images.py"], log=ROOT / ".build/image-test.log")
+         run(["python3", ROOT / "tools/test_text.py"], log=ROOT / ".build/text-test.log")
+         run(["python3", ROOT / "tools/test_browser_capture.py"], log=ROOT / ".build/browser-capture-test.log")
 diff --git a/tools/common.py b/tools/common.py
-index a132408..fd8f1e6 100644
+index a132408..8ac5d39 100644
 --- a/tools/common.py
 +++ b/tools/common.py
+@@ -131,7 +131,7 @@ def resource_files(app, config):
+             if path.is_symlink() or not path.resolve().is_relative_to(app.resolve()):
+                 raise ValueError(f"Resource symlinks are not supported: {entry}")
+             target = path.relative_to(app)
+-            reserved = ("sce_sys", "sce_module", "notices", *(("fonts",) if config.get("textFonts") else ()))
++            reserved = ("sce_sys", "sce_module", "notices", "certs", *(("fonts",) if config.get("textFonts") else ()))
+             if target.parts[0] in reserved or str(target) in ("eboot.bin", "lapy.elf", "lapy-manifest.json"):
+                 raise ValueError(f"Resource would overwrite package infrastructure: {target}")
+             if path.is_file(): files[target] = path
 @@ -169,6 +169,13 @@ def app_config(app, config=None):
          raise ValueError("networking must be a boolean")
      if config.get("networking") and config.get("filesystemAccess", "sandbox") != "console":
@@ -2388,6 +3619,439 @@ index a132408..fd8f1e6 100644
      (directory / "app_config.hpp").write_text("#pragma once\n" + "".join(
          f"#define PS5_REACT_{key} {json.dumps(value)}\n" for key, value in definitions.items()))
  
+diff --git a/tools/test_fcntl_compat.py b/tools/test_fcntl_compat.py
+new file mode 100644
+index 0000000..2168608
+--- /dev/null
++++ b/tools/test_fcntl_compat.py
+@@ -0,0 +1,59 @@
++# Copyright (C) 2026 half144 and PS5 React contributors
++# SPDX-License-Identifier: GPL-3.0-or-later
++# Additional attribution term: see LICENSE-ATTRIBUTION.
++"""native/ps5/fcntl_compat.c on the host, against a stand-in fcntl that answers as a 14.23 console does.
++
++  python3 tools/test_fcntl_compat.py
++"""
++import shutil
++
++from common import ROOT, run
++
++HARNESS = r"""
++#include <errno.h>
++#include <fcntl.h>
++#include <stdio.h>
++#include <stdint.h>
++#include <string.h>
++int __wrap_fcntl(int fd, int command, ...);
++static int refuse_setfd, calls, lines; static intptr_t last;
++int __real_fcntl(int fd, int command, ...) {   /* the console: EINVAL to F_SETFD when refusing */
++    __builtin_va_list a; __builtin_va_start(a, command); last = __builtin_va_arg(a, intptr_t); __builtin_va_end(a);
++    ++calls;
++    if (fd < 0) { errno = EBADF; return -1; }
++    if (command == F_SETFD && refuse_setfd) { errno = EINVAL; return -1; }
++    if (command == F_GETFL) return O_NONBLOCK | O_RDWR;
++    return 0;
++}
++int sceKernelDebugOutText(int channel, const char* text) { (void)channel; ++lines; fputs(text, stdout); return 0; }
++static int failures;
++#define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); ++failures; } } while (0)
++int main(void) {
++    errno = 0; CHECK(__wrap_fcntl(5, F_SETFD, FD_CLOEXEC) == 0 && calls == 1 && last == FD_CLOEXEC);
++    refuse_setfd = 1;
++    errno = 42; CHECK(__wrap_fcntl(5, F_SETFD, FD_CLOEXEC) == 0 && errno == 42);   /* refused: taken as set, errno kept */
++    CHECK(__wrap_fcntl(6, F_SETFD, FD_CLOEXEC) == 0 && lines == 1);                 /* said once */
++    CHECK(__wrap_fcntl(5, F_SETFD, 0) == 0);                                         /* clearing it: also no effect */
++    CHECK(__wrap_fcntl(5, F_SETFD, 0x40) == -1 && errno == EINVAL);                  /* an unknown flag stays refused */
++    CHECK(__wrap_fcntl(-1, F_SETFD, FD_CLOEXEC) == -1 && errno == EBADF);            /* a bad descriptor stays an error */
++    CHECK(__wrap_fcntl(5, F_GETFL) == (O_NONBLOCK | O_RDWR));                        /* other commands pass through */
++    CHECK(__wrap_fcntl(5, F_SETFL, O_NONBLOCK) == 0 && last == O_NONBLOCK);
++    return failures != 0;
++}
++"""
++
++
++def main():
++    build = ROOT / ".build/fcntl-compat-test"
++    shutil.rmtree(build, ignore_errors=True)
++    build.mkdir(parents=True)
++    harness = build / "harness.c"
++    harness.write_text(HARNESS)
++    executable = build / "test-fcntl-compat"
++    run(["clang", "-std=c11", "-Wall", "-Wextra", "-Werror", ROOT / "native/ps5/fcntl_compat.c", harness, "-o", executable])
++    run([executable])
++    print("PASS: fcntl F_SETFD close-on-exec refusal taken as set; other calls and errors unchanged")
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/tools/test_lstat_compat.py b/tools/test_lstat_compat.py
+new file mode 100644
+index 0000000..b765b31
+--- /dev/null
++++ b/tools/test_lstat_compat.py
+@@ -0,0 +1,113 @@
++# Copyright (C) 2026 half144 and PS5 React contributors
++# SPDX-License-Identifier: GPL-3.0-or-later
++# Additional attribution term: see LICENSE-ATTRIBUTION.
++"""native/ps5/lstat_compat.c on the host, against a stand-in lstat that refuses every path with EPERM, as a
++14.23 console does for a title without filesystem elevation; also checks the answers match the real lstat.
++The calls only libkernel_sys has (openat, fstatat, fchdir...) are traps here, as they are a call to address 0 in
++a title: the first build used openat() and Ghost VR died at its first download on 14.23. The object's imports are
++checked for them too.
++
++  python3 tools/test_lstat_compat.py
++"""
++import shutil
++import subprocess
++
++from common import ROOT, run
++
++# What a title's libkernel lacks (libkernel_sys only); tools/build_ps5.py checks every object against the SDK's stubs.
++KERNEL_SYS_ONLY = {"openat", "fstatat", "fchdir", "pathconf", "mkdirat", "unlinkat", "renameat", "readlinkat",
++                   "linkat", "symlinkat", "faccessat", "fchmodat", "fchownat", "utimensat", "mkfifoat", "mknodat",
++                   "fstatfs", "statfs", "getfsstat"}
++
++HARNESS = r"""
++#include <errno.h>
++#include <fcntl.h>
++#include <stdio.h>
++#include <string.h>
++#include <sys/stat.h>
++#include <unistd.h>
++#include <stdlib.h>
++int __wrap_lstat(const char* path, struct stat* st);
++static int refuse, real_calls, lines;
++int __real_lstat(const char* path, struct stat* st) {          /* the console: EPERM for every path */
++    ++real_calls;
++    if (refuse) { errno = EPERM; return -1; }
++    return lstat(path, st);
++}
++/* A title has none of these: each is a call to address 0 (SIGSEGV, rip 0) on the console. */
++static void address_zero(const char* call) { printf("FAIL: %s() called: address 0 in a title\n", call); abort(); }
++int openat(int d, const char* p, int f, ...) { (void)d; (void)p; (void)f; address_zero("openat"); return -1; }
++int fstatat(int d, const char* p, struct stat* s, int f) { (void)d; (void)p; (void)s; (void)f; address_zero("fstatat"); return -1; }
++int fchdir(int d) { (void)d; address_zero("fchdir"); return -1; }
++int sceKernelDebugOutText(int channel, const char* text) { (void)channel; ++lines; fputs(text, stdout); return 0; }
++static int failures;
++#define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s (errno %d)\n", __LINE__, #c, errno); ++failures; } } while (0)
++static int same(const char* path) {                             /* the wrapper's answer under refusal = lstat's own */
++    struct stat want, got;
++    refuse = 0; if (lstat(path, &want)) return 0;
++    refuse = 1; if (__wrap_lstat(path, &got)) return 0;
++    if ((want.st_mode & S_IFMT) != (got.st_mode & S_IFMT)) return 0;
++    if (S_ISLNK(want.st_mode)) return 1;                        /* a link: only that it is one */
++    return want.st_size == got.st_size && want.st_dev == got.st_dev && want.st_ino == got.st_ino;
++}
++int main(int argc, char** argv) {
++    if (argc != 2 || chdir(argv[1])) return 2;
++    FILE* f = fopen("file.bin", "wb"); fputs("fourteen point", f); fclose(f);
++    mkdir("folder", 0755);
++    symlink("file.bin", "link");
++    symlink("nowhere", "dangling");
++    f = fopen("locked", "wb"); fputs("x", f); fclose(f); chmod("locked", 0);
++    struct stat st;
++    /* not refused: lstat's own answer, the stand-in called once */
++    real_calls = 0; refuse = 0;
++    CHECK(__wrap_lstat("file.bin", &st) == 0 && st.st_size == 14 && real_calls == 1 && lines == 0);
++    errno = 0; CHECK(__wrap_lstat("missing", &st) == -1 && errno == ENOENT && lines == 0);
++    /* refused everywhere, as on the console */
++    CHECK(same("file.bin"));
++    CHECK(same("folder"));
++    CHECK(same("link"));                                         /* a link, not its target */
++    CHECK(same("dangling"));
++    CHECK(same("locked"));                                       /* no read permission: stat's answer */
++    CHECK(lines == 1);                                           /* said once */
++    refuse = 1;
++    errno = 0; CHECK(__wrap_lstat("missing", &st) == -1 && errno == ENOENT);       /* the download's case */
++    errno = 0; CHECK(__wrap_lstat("missing/deeper", &st) == -1 && errno == ENOENT);
++    errno = 0; CHECK(__wrap_lstat("file.bin/below", &st) == -1 && errno == ENOTDIR);
++    CHECK(__wrap_lstat("link", &st) == 0 && S_ISLNK(st.st_mode));
++    /* an absolute path, as the downloads give it */
++    char here[1024], full[1100];
++    CHECK(getcwd(here, sizeof here) != NULL);
++    snprintf(full, sizeof full, "%s/file.bin", here);
++    CHECK(__wrap_lstat(full, &st) == 0 && S_ISREG(st.st_mode) && st.st_size == 14);
++    snprintf(full, sizeof full, "%s/uevr.zip", here);
++    errno = 0; CHECK(__wrap_lstat(full, &st) == -1 && errno == ENOENT);
++    /* other errors pass through untouched */
++    refuse = 0; errno = 0; CHECK(__wrap_lstat("missing", &st) == -1 && errno == ENOENT);
++    chmod("locked", 0600);
++    return failures != 0;
++}
++"""
++
++
++def main():
++    build = ROOT / ".build/lstat-compat-test"
++    shutil.rmtree(build, ignore_errors=True)
++    (build / "files").mkdir(parents=True)
++    harness = build / "harness.c"
++    harness.write_text(HARNESS)
++    executable = build / "test-lstat-compat"
++    compat = build / "lstat_compat.o"
++    run(["clang", "-std=c11", "-Wall", "-Wextra", "-Werror", "-c", ROOT / "native/ps5/lstat_compat.c", "-o", compat])
++    imports = {line.split()[-1].removeprefix("_") for line in
++               subprocess.run(["nm", "-u", compat], capture_output=True, text=True, check=True).stdout.splitlines()
++               if line.strip()}
++    if imports & KERNEL_SYS_ONLY:
++        raise SystemExit(f"FAIL: lstat_compat.c calls {sorted(imports & KERNEL_SYS_ONLY)}: address 0 in a title")
++    run(["clang", "-std=c11", "-Wall", "-Wextra", "-Werror", compat, harness, "-o", executable])
++    run([executable, build / "files"])
++    print("PASS: lstat refused with EPERM answered by path (files, folders, links, missing, unreadable, absolute); "
++          "other answers unchanged; no call a title lacks")
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/tools/test_network_platform.cpp b/tools/test_network_platform.cpp
+new file mode 100644
+index 0000000..091e114
+--- /dev/null
++++ b/tools/test_network_platform.cpp
+@@ -0,0 +1,103 @@
++// Copyright (C) 2026 half144 and PS5 React contributors
++// SPDX-License-Identifier: GPL-3.0-or-later
++// Additional attribution term: see LICENSE-ATTRIBUTION.
++// The console's network start on the Mac: which certificate store curl gets, with and without console
++// filesystem elevation. tools/test_network_platform.py builds it with stand-in headers and runs each
++// case in its own process (the store is the file's state). Paths live under TEST_ROOT.
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <string>
++#include <sys/stat.h>
++#include <unistd.h>
++
++std::string logged;
++bool elevated = false;
++int pool_result = 7;
++
++#include "../native/ps5/network_platform.cpp"
++
++extern "C" {
++int sceNetInit(void) { return 0; }
++int sceNetTerm(void) { return 0; }
++int sceNetPoolCreate(const char*, int, int) { return pool_result; }
++int sceNetPoolDestroy(int) { return 0; }
++void hui_heap_stats(std::size_t*, std::size_t*, std::size_t*, std::size_t*) {}
++void hui_heap_capacity(std::size_t*, std::size_t*, std::size_t*) {}
++}
++namespace images { Memory memory() { return {}; } }
++
++bool console_filesystem_accessible() { return elevated; }
++// The sandbox's /app0 and /cache0, under the test's folder.
++bool resolve_filesystem_path(const char* path, char* out, std::size_t size) {
++  const int n = std::snprintf(out, size, "%s%s", TEST_ROOT, path);
++  return n > 0 && static_cast<std::size_t>(n) < size;
++}
++
++namespace {
++const std::string root = TEST_ROOT;
++const std::string bundle = root + "/app0/certs/cacert.pem", system_store = PS5_REACT_SYSTEM_CA_STORE,
++                  merged = root + "/cache0/ca-bundle.pem";
++const char* const kBundle = "-----BEGIN CERTIFICATE-----\nbundle\n-----END CERTIFICATE-----\n";
++const char* const kSystem = "-----BEGIN CERTIFICATE-----\nsystem\n-----END CERTIFICATE-----";
++
++void put(const std::string& path, const char* text) {
++  FILE* file = std::fopen(path.c_str(), "wb");
++  if (!file || std::fputs(text, file) < 0 || std::fclose(file) != 0) { std::perror(path.c_str()); std::exit(2); }
++}
++std::string get(const std::string& path) {
++  std::string out;
++  return network::read_file(path.c_str(), out) ? out : "<unreadable>";
++}
++int failures = 0;
++void expect(bool ok, const char* what, const std::string& detail = "") {
++  if (ok) return;
++  ++failures;
++  std::fprintf(stderr, "FAIL %s %s\nlog:\n%s", what, detail.c_str(), logged.c_str());
++}
++}
++
++int main(int argc, char** argv) {
++  if (argc != 2) return 2;
++  const std::string scenario = argv[1];
++  mkdir((root + "/app0").c_str(), 0755); mkdir((root + "/app0/certs").c_str(), 0755); mkdir((root + "/cache0").c_str(), 0755);
++  unlink(bundle.c_str()); unlink(system_store.c_str()); unlink(merged.c_str());
++  std::string error;
++  if (scenario == "elevated-merges") {
++    elevated = true; put(bundle, kBundle); put(system_store, kSystem);
++    expect(network::platform_start(error), "start", error);
++    expect(network::ca_path() == merged, "merged store", network::ca_path());
++    expect(get(merged) == std::string(kSystem) + "\n" + kBundle, "merged text", get(merged));
++  } else if (scenario == "elevated-without-system-store") {
++    elevated = true; put(bundle, kBundle);
++    expect(network::platform_start(error), "start", error);
++    expect(network::ca_path() == bundle, "bundle store", network::ca_path());
++    expect(logged.find("bundle alone (the system store is unreadable)") != std::string::npos, "log line");
++  } else if (scenario == "sandboxed-bundle") {
++    put(bundle, kBundle); put(system_store, kSystem);   // the sandbox can't read it on a console; unused here
++    expect(network::platform_start(error), "start", error);
++    expect(network::ca_path() == bundle, "bundle store", network::ca_path());
++    expect(logged.find("bundle alone (no console filesystem elevation)") != std::string::npos, "log line");
++    expect(access(merged.c_str(), F_OK) != 0, "no merged file written without elevation");
++  } else if (scenario == "sandboxed-without-bundle") {
++    expect(!network::platform_start(error), "refused");
++    expect(error == "native networking requires successful console filesystem elevation", "old error", error);
++  } else if (scenario == "sandboxed-bundle-not-pem") {
++    put(bundle, "not a certificate\n");
++    expect(!network::platform_start(error), "refused");
++    expect(error == "native networking requires successful console filesystem elevation", "old error", error);
++  } else if (scenario == "elevated-without-any-store") {
++    elevated = true;
++    expect(!network::platform_start(error), "refused");
++    expect(error == "native networking cannot read the system certificate store", "old error", error);
++  } else if (scenario == "sandboxed-pool-fails") {
++    put(bundle, kBundle); pool_result = -1;
++    expect(!network::platform_start(error), "refused");
++    expect(error == "native networking could not create its libSceNet pool", "pool error", error);
++  } else {
++    std::fprintf(stderr, "unknown scenario %s\n", scenario.c_str());
++    return 2;
++  }
++  network::platform_stop();
++  return failures ? 1 : 0;
++}
+diff --git a/tools/test_network_platform.py b/tools/test_network_platform.py
+new file mode 100644
+index 0000000..c2aa972
+--- /dev/null
++++ b/tools/test_network_platform.py
+@@ -0,0 +1,42 @@
++# Copyright (C) 2026 half144 and PS5 React contributors
++# SPDX-License-Identifier: GPL-3.0-or-later
++# Additional attribution term: see LICENSE-ATTRIBUTION.
++"""The console's network start (native/ps5/network_platform.cpp) on the host: which certificate store
++curl gets with and without console filesystem elevation, and the errors when there is none.
++
++  python3 tools/test_network_platform.py
++"""
++import json
++import shutil
++import tempfile
++from pathlib import Path
++
++from common import ROOT, run
++
++SCENARIOS = ["elevated-merges", "elevated-without-system-store", "sandboxed-bundle", "sandboxed-without-bundle",
++             "sandboxed-bundle-not-pem", "elevated-without-any-store", "sandboxed-pool-fails"]
++
++
++def main():
++    build = ROOT / ".build/network-platform-test"
++    shutil.rmtree(build, ignore_errors=True)
++    headers = build / "headers"
++    (headers / "platform/ps5").mkdir(parents=True)
++    (headers / "app_config.hpp").write_text("#pragma once\n#define PS5_REACT_NETWORKING 1\n")
++    (headers / "platform/ps5/system.hpp").write_text(
++        "#pragma once\n#include <cstdio>\n#include <string>\nextern std::string logged;\n"
++        "namespace hui::sys { template<class... T> void log(const char* format, T... values) {\n"
++        "  char line[512]; std::snprintf(line, sizeof line, format, values...); logged += line; logged += '\\n'; } }\n")
++    with tempfile.TemporaryDirectory() as root:
++        executable = build / "test-network-platform"
++        run(["clang++", "-std=c++20", "-Wall", "-Wextra", "-Werror", "-Wno-format-security", "-Wno-format-nonliteral",
++             "-I", headers, "-I", ROOT / "native/shared", "-I", ROOT / "native/ps5",
++             f"-DTEST_ROOT={json.dumps(root)}", f"-DPS5_REACT_SYSTEM_CA_STORE={json.dumps(root + '/CA_LIST.cer')}",
++             ROOT / "tools/test_network_platform.cpp", "-o", executable])
++        for scenario in SCENARIOS:
++            run([executable, scenario])
++    print(f"PASS: network start, {len(SCENARIOS)} cases (merged store, the app's bundle alone without elevation, old errors)")
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/tools/test_shared_files.py b/tools/test_shared_files.py
+new file mode 100644
+index 0000000..356b06d
+--- /dev/null
++++ b/tools/test_shared_files.py
+@@ -0,0 +1,86 @@
++# Copyright (C) 2026 half144 and PS5 React contributors
++# SPDX-License-Identifier: GPL-3.0-or-later
++# Additional attribution term: see LICENSE-ATTRIBUTION.
++"""native/shared/shared_files.hpp on the host, under a umask that takes every group and other bit off: what the
++app makes is open to every user anyway (a 14.23 console refused gv-tool a file in a 0755 folder Ghost VR made),
++and what was there keeps its bits. Also checks fs.writeFile, fs.mkdir and the downloads' partial file make
++theirs through it.
++
++  python3 tools/test_shared_files.py
++"""
++import re
++import shutil
++import subprocess
++import tempfile
++from pathlib import Path
++
++from common import ROOT
++
++HARNESS = r"""
++#include "shared_files.hpp"
++#include <cstdio>
++#include <cstring>
++#include <string>
++#include <unistd.h>
++static int failed;
++static void expect(const char* name, bool ok) { std::printf("%s %s\n", ok ? "ok  " : "FAIL", name); failed += !ok; }
++static unsigned bits(const std::string& path) { struct stat st; return stat(path.c_str(), &st) ? 0xffff : st.st_mode & 07777; }
++int main(int, char** argv) {
++  const std::string top = argv[1];
++  umask(077);
++  expect("a new folder is 0777 whatever the umask", shared_files::make_folder((top + "/new").c_str()) && bits(top + "/new") == 0777);
++  mkdir((top + "/mine").c_str(), 0700);
++  errno = 0;
++  expect("an existing folder: EEXIST, its bits kept", !shared_files::make_folder((top + "/mine").c_str()) && errno == EEXIST && bits(top + "/mine") == 0700);
++  int fd = shared_files::open_file((top + "/new.txt").c_str(), O_WRONLY | O_TRUNC);
++  expect("a new file is 0666 whatever the umask", fd >= 0 && write(fd, "one", 3) == 3 && bits(top + "/new.txt") == 0666);
++  close(fd);
++  fd = open((top + "/private.txt").c_str(), O_WRONLY | O_CREAT, 0600);
++  close(fd);
++  fd = shared_files::open_file((top + "/private.txt").c_str(), O_WRONLY | O_APPEND);
++  expect("an existing file is opened as it is, bits kept", fd >= 0 && write(fd, "two", 3) == 3 && bits(top + "/private.txt") == 0600);
++  close(fd);
++  fd = shared_files::open_file((top + "/new.txt").c_str(), O_WRONLY | O_TRUNC);
++  struct stat st;
++  expect("O_TRUNC still truncates an existing file", fd >= 0 && fstat(fd, &st) == 0 && st.st_size == 0);
++  close(fd);
++  fd = shared_files::open_file((top + "/part").c_str(), O_RDWR | O_EXCL | O_NOFOLLOW);
++  expect("O_EXCL: a new file is made open", fd >= 0 && bits(top + "/part") == 0666);
++  close(fd);
++  errno = 0;
++  expect("O_EXCL: an existing file is EEXIST", shared_files::open_file((top + "/part").c_str(), O_RDWR | O_EXCL) < 0 && errno == EEXIST);
++  return failed != 0;
++}
++"""
++
++
++def main():
++    failed = 0
++    with tempfile.TemporaryDirectory() as temporary:
++        work = Path(temporary)
++        (work / "harness.cpp").write_text(HARNESS)
++        compiler = shutil.which("c++") or shutil.which("clang++")
++        subprocess.run([compiler, "-std=c++17", "-Wall", "-Werror", f"-I{ROOT / 'native/shared'}", str(work / "harness.cpp"),
++                        "-o", str(work / "harness")], check=True)
++        (work / "files").mkdir()
++        result = subprocess.run([str(work / "harness"), str(work / "files")], capture_output=True, text=True)
++        print(result.stdout, end="")
++        failed += result.returncode != 0
++
++    # The app's own creates go through it: no literal mode left in fs.writeFile / fs.mkdir, the partial is made by it.
++    host_api = (ROOT / "native/shared/host_api.cpp").read_text()
++    network = (ROOT / "native/shared/network.cpp").read_text()
++    checks = {
++        "fs.writeFile and fs.mkdir make nothing with a mode of their own": not re.search(r"\bmkdir\([^)]*0[0-7]{3}|O_CREAT[^;]*0[0-7]{3}", host_api),
++        "fs.writeFile opens through shared_files": "shared_files::open_file(path.real()" in host_api,
++        "a download's partial is made through shared_files": "job.fd = shared_files::open_file(partial.c_str()" in network,
++    }
++    for name, ok in checks.items():
++        print(f"{'ok  ' if ok else 'FAIL'} {name}")
++        failed += not ok
++    print("shared files: " + ("FAIL" if failed else "PASS"))
++    return 1 if failed else 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
 diff --git a/tools/text_fonts.py b/tools/text_fonts.py
 index 6640e49..4e7f892 100644
 --- a/tools/text_fonts.py

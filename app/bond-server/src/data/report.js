@@ -165,7 +165,7 @@ export async function sendReport({problem, note: text, logs, server}) {
   const status = server.status || server.lastStatus;
   const game = reportGame(status);
   const head = {app: GAME.id, key: `${GAME.report}:${game.title}:${game.version || '-'}`, name: game.name, problem,
-    note: text || '', console: consoleId(), appVersion: GAME.version, server: status?.version || '',
+    note: text || '', console: consoleId(), appVersion: GAME.app || GAME.version, server: status?.version || '',
     firmware: status?.firmware || '', at: new Date().toISOString()};
   const body = reportBody(head, logs);
   note(`report: sending ${head.key} (${problem}), ${body.length} characters`);

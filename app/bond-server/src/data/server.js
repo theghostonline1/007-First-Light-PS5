@@ -149,7 +149,7 @@ export function useServer() {
       } catch (error) {
         note(`download failed: ${error.message}`);
         const code = /HTTP (\d{3})/.exec(error.message)?.[1];
-        say(code ? `Download failed: theghostonline.dev answered ${code}` : /resolve|connect|network/i.test(error.message)
+        say(code ? `Download failed: GitHub answered ${code}` : /resolve|connect|network/i.test(error.message)
           ? 'Download failed: the console isn\'t online' : `Download failed: ${error.message.slice(0, 80)}`);
         return;
       } finally {

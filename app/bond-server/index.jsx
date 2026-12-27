@@ -129,7 +129,7 @@ function App() {
   const [prefs, setPrefs] = useState(loadPrefs);
   const server = useServer();
   const done = useCallback(() => setPhase('main'), []);
-  useEffect(() => { light('main', false); note(`${GAME.name} app ${GAME.version} opened`); }, []);
+  useEffect(() => { light('main', false); note(`${GAME.name} app ${GAME.app || GAME.version} opened`); }, []);
   const onPrefs = next => { setPrefs(next); savePrefs(next); };
 
   return (

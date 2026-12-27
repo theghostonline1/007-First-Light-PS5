@@ -36,7 +36,7 @@ itself. The game content it serves is built in. Nothing on disk is changed.
 ## Install
 
 Grab `007-First-Light-PS5-PPSA99494.zip` and `bond-server-0.4.1.elf` from the
-[latest release](https://theghostonline.dev/theghostonline/007-First-Light-PS5/releases/latest).
+[latest release](https://github.com/theghostonline1/007-First-Light-PS5/releases/latest).
 
 1. **Install the app.** Unzip `007-First-Light-PS5-PPSA99494.zip` into `/data/homebrew` and
    mount it like your other folder apps. It shows up in the Media tab as 007 First Light Online.
@@ -78,7 +78,7 @@ that file when you update.
 - "Content update required" in game means the console is running the 01.000.000
   disc version, not the update.
 - Payload log: `/data/bond-server/server.log` on the PS5.
-- Still stuck? [Open an issue](https://theghostonline.dev/theghostonline/007-First-Light-PS5/issues)
+- Still stuck? [Open an issue](https://github.com/theghostonline1/007-First-Light-PS5/issues)
   with your firmware and game version.
 
 ## Other firmware and game versions
@@ -107,7 +107,7 @@ The app in `app/bond-server` runs on [PS5 React](https://github.com/half144/ps5-
 
 If it brought your 007 First Light online, you can buy me a coffee.
 
-<a href="https://buymeacoffee.com/theghostonline"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-violet.png" alt="Buy Me a Coffee" height="50"></a> <a href="https://ko-fi.com/theghostonline"><img src="https://theghostonline.dev/assets/img/kofi-button.png" alt="Support on Ko-fi" height="50"></a>
+<a href="https://buymeacoffee.com/theghostonline"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-violet.png" alt="Buy Me a Coffee" height="50"></a> <a href="https://ko-fi.com/theghostonline"><img src="https://raw.githubusercontent.com/theghostonline1/.github/main/assets/kofi-button.png" alt="Support on Ko-fi" height="50"></a>
 
 Can't donate? A star or a bug report with your firmware and game version helps too.
 Every release gets posted on Discord, and it's the quickest place to get help: [#007-first-light](https://discord.gg/zsVvzh3SBm).

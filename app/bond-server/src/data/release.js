@@ -10,21 +10,35 @@ import {request} from './net.js';
 import {note} from './notes.js';
 import {placeInSlot, slotOf} from './pm.js';
 
-const SITE = 'https://theghostonline.dev';
-const API = `${SITE}/api/v1/repos/theghostonline/${GAME.repo}`;
-export const RELEASES = `${SITE}/theghostonline/${GAME.repo}/releases`;
+const API = `https://api.github.com/repos/theghostonline1/${GAME.repo}`;
+export const RELEASES = `https://github.com/theghostonline1/${GAME.repo}/releases`;
+/** This app's own version: later than the server's when only the app changed. */
+export const APP = GAME.app || GAME.version;
 
 let latest = null;  // {tag, version, sums: {name: {size, sha256}}, urls: {name: url}, at}
 
 const parseSums = text => Object.fromEntries((text || '').split('\n').map(l => /^([0-9a-f]{64})\s+\*?(\S+)$/.exec(l.trim()))
   .filter(Boolean).map(m => [m[2], {sha256: m[1]}]));
 
+// GitHub's API answers 60 calls an hour for one address, which a shared line can use up (403 or 429). Its feed
+// page has no such limit and names the newest release; the files' addresses follow from the tag, their SHA-256
+// from its SHA256SUMS.
+async function releaseData() {
+  const response = await request(`${API}/releases/latest`, {maxBytes: 1024 * 1024, headers: {Accept: 'application/json', 'User-Agent': GAME.server.name}}, 12000);
+  if (response.ok) return response.json();
+  if (response.status !== 403 && response.status !== 429) throw new Error(`GitHub answered ${response.status}`);
+  const feed = await request(`${RELEASES}.atom`, {maxBytes: 1024 * 1024, headers: {'User-Agent': GAME.server.name}}, 12000);
+  if (!feed.ok) throw new Error(`GitHub answered ${response.status}`);
+  const tag = [...(await feed.text()).matchAll(/\/releases\/tag\/(v\d[\w.-]*)"/g)].map(m => m[1])
+    .reduce((best, t) => (!best || compareVersions(t.slice(1), best.slice(1)) > 0 ? t : best), '');
+  if (!tag) throw new Error('GitHub lists no release');
+  return {tag_name: tag, assets: [{name: 'SHA256SUMS', browser_download_url: `${RELEASES}/download/${tag}/SHA256SUMS`}]};
+}
+
 /** The newest release (cached 10 minutes): tag, version and its files' sizes and SHA-256. */
 export async function latestRelease(force = false) {
   if (latest && !force && Date.now() - latest.at < 600000) return latest;
-  const response = await request(`${API}/releases/latest`, {maxBytes: 512 * 1024}, 12000);
-  if (!response.ok) throw new Error(`theghostonline.dev answered ${response.status}`);
-  const data = await response.json();
+  const data = await releaseData();
   const assets = data.assets || [];
   const sumsAsset = assets.find(a => a.name === 'SHA256SUMS');
   let sums = {};
@@ -35,7 +49,7 @@ export async function latestRelease(force = false) {
   const urls = {};
   for (const a of assets) {
     urls[a.name] = a.browser_download_url;
-    sums[a.name] = {...(sums[a.name] || {}), size: a.size};
+    if (a.size != null) sums[a.name] = {...(sums[a.name] || {}), size: a.size};
   }
   latest = {tag: data.tag_name, version: String(data.tag_name || '').replace(/^v/, ''), sums, urls, at: Date.now()};
   return latest;

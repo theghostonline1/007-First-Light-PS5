@@ -8,6 +8,7 @@ export const GAME = {
   repo: '007-First-Light-PS5',
   report: '007',
   version: '0.4.1',
+  app: '0.4.2',  // the app's own version, when only the app changed since the server's
   colors: {accent: '#c9a24c', hi: '#f3d27c', deep: '#6b4e17', tint: '#f3dfa6', onAccent: '#14100a',
     wash: ['#f0cd72', '#a87a25'], ink: '#08080a', panel: '#141418', raised: '#1c1c21', lifted: '#26262c',
     line: '#36363e', muted: '#9d9a92', soft: '#ded7c7', snow: '#f7f3ea'},
