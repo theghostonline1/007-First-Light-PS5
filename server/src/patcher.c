@@ -15,6 +15,7 @@ void patcher_start(void) {
 void patcher_status(char *out, size_t n) {
   snprintf(out, n, "not available in host builds");
 }
+uint64_t patcher_fallback_account(void) { return 0; }
 #else
 
 #include <errno.h>
@@ -321,11 +322,17 @@ int sceUserServiceInitialize(void *params);
 int sceUserServiceGetForegroundUser(int *user_id);
 int sceUserServiceGetUserName(int user_id, char *name, size_t size);
 
-// The identity used when the real NP calls fail: config values, else the PS5 user name.
+// The identity used when the real NP calls fail: config values, else the account the game last
+// logged in with through the real NP functions (local.c), else the PS5 user name. Falling back to
+// the real account keeps an early-patched launch on the player's own progression.
 static void psn_identity(char online_id[17], uint64_t *account_id, char country[4]) {
+  char last_account[24] = "", last_online[17] = "";
+  bool have_last = local_last_psn_identity(last_account, last_online);
   memset(online_id, 0, 17);
   if (g_cfg.psn_online_id[0]) {
     snprintf(online_id, 17, "%s", g_cfg.psn_online_id);
+  } else if (have_last && last_online[0]) {
+    snprintf(online_id, 17, "%s", last_online);
   } else {
     int  user = -1;
     char name[64] = "";
@@ -340,6 +347,7 @@ static void psn_identity(char online_id[17], uint64_t *account_id, char country[
     if (o < 3) snprintf(online_id, 17, "Bond007");
   }
   *account_id = strtoull(g_cfg.psn_account_id, NULL, 10);
+  if (!*account_id && have_last) *account_id = strtoull(last_account, NULL, 10);
   if (!*account_id) {  // stable per online id: FNV-1a, kept positive as a signed 64-bit value
     uint64_t h = 1469598103934665603ULL;
     for (const char *p = online_id; *p; p++) h = (h ^ (uint8_t)*p) * 1099511628211ULL;
@@ -351,6 +359,20 @@ static void psn_identity(char online_id[17], uint64_t *account_id, char country[
 
 static pid_t    g_hooked_pid = -1;
 static intptr_t g_stub_addr[NHOOKS];
+static uint64_t g_fallback_account;           // the account id in the stubs of g_hooked_pid
+static char     g_fb_online[17], g_fb_country[4];  // and the other fallback values in them
+static intptr_t g_real_getter[3];             // real getters the stubs call (0 not known, -1 gave up)
+static size_t   g_stub_used;                  // bytes of the stub area in use
+
+uint64_t patcher_fallback_account(void) { return g_fallback_account; }
+
+// The stubs call the real getters, whose addresses come from libSceNpManager. In HITMAN 0.5.2 the
+// lookup failed once although the library was loaded (the game's other NP imports were already bound
+// into it), the game logged in with the fallback identity and its backend gave it a new, empty
+// profile. So the lookup is retried on every tick for a while before the stubs are written without it.
+#define NP_WAIT_US (10 * 1000000)
+static pid_t    g_np_wait_pid = -1;
+static int64_t  g_np_wait_since;
 
 // Code writes go through the debugger path, which keeps the page executable. The PLT shares this
 // page, so its protection must keep execute. XOM pages may not read back; a successful debug write
@@ -396,21 +418,62 @@ static bool stub_area_free(pid_t pid, intptr_t addr, const uint8_t *code, size_t
 // every tick: a slot the dynamic linker rebinds is pointed back. Returns the number of slots set.
 static int g_hook_fails[NHOOKS];  // failed writes in a row, per slot
 
+// Getter i has a stub without the real function, and its GOT slot holds the real one. Write a stub
+// calling it after the ones in use and point g_stub_addr at it; the caller then points the slot there.
+static void upgrade_getter(pid_t pid, intptr_t base, const build_t *b, size_t i, intptr_t real) {
+  static code_t c;
+  memset(&c, 0, sizeof(c));
+  static const fill_t FILL[3] = {FILL_ONLINE_ID, FILL_ACCOUNT_ID, FILL_COUNTRY};
+  const void *value = i == H_ONLINE_ID ? (const void *)g_fb_online : i == H_ACCOUNT_ID ? (const void *)&g_fallback_account
+                                                                                       : (const void *)g_fb_country;
+  size_t off = stub_with_fallback(&c, real, FILL[i], value);
+  intptr_t at = base + b->stub_area + (intptr_t)g_stub_used;
+  if (g_stub_used + c.n > STUB_AREA_LEN || code_write(pid, at, c.b, c.n)) {
+    LOGW("patcher: %s: could not write a stub calling the real function; it keeps the fallback", HOOK_NAMES[i]);
+    g_real_getter[i] = -1;
+    return;
+  }
+  g_stub_used += c.n;
+  g_stub_addr[i] = at + (intptr_t)off;
+  g_real_getter[i] = real;
+  LOGI("patcher: %s: real function 0x%lx taken from its GOT slot (libSceNpManager lookup had failed); the stub calls it now",
+       HOOK_NAMES[i], (long)real);
+}
+
 static int psn_hooks(pid_t pid, intptr_t base, const build_t *b) {
   if (!g_cfg.psn_bypass) return 0;
   if (g_hooked_pid != pid) {
+    uint32_t np = 0;
+    bool     have_np = kernel_dynlib_handle(pid, "libSceNpManager.sprx", &np) == 0;
+    if (!have_np) {
+      int64_t t = now_micros();
+      if (g_np_wait_pid != pid) {
+        g_np_wait_pid = pid;
+        g_np_wait_since = t;
+        LOGI("patcher: libSceNpManager not found yet, retrying for up to %d s before writing the PSN stubs",
+             NP_WAIT_US / 1000000);
+      }
+      if (t - g_np_wait_since < NP_WAIT_US) return 0;  // psn_hooks runs again on the next tick
+      LOGW("patcher: libSceNpManager still not found after %d s; the PSN stubs use the fallback identity only",
+           NP_WAIT_US / 1000000);
+    } else if (g_np_wait_pid == pid) {
+      LOGI("patcher: libSceNpManager found after %lld ms", (long long)((now_micros() - g_np_wait_since) / 1000));
+    }
+
     char     online_id[17], country[4];
     uint64_t account_id;
     psn_identity(online_id, &account_id, country);
-
-    uint32_t np = 0;
-    bool     have_np = kernel_dynlib_handle(pid, "libSceNpManager.sprx", &np) == 0;
     intptr_t real_online = have_np ? kernel_dynlib_dlsym(pid, np, "sceNpGetOnlineId") : 0;
     intptr_t real_account = have_np ? kernel_dynlib_dlsym(pid, np, "sceNpGetAccountIdA") : 0;
     intptr_t real_country = have_np ? kernel_dynlib_dlsym(pid, np, "sceNpGetAccountCountryA") : 0;
     LOGI("patcher: PSN bypass, fallback identity %s / %llu / %s; libSceNpManager %s, real getters %lx %lx %lx",
          online_id, (unsigned long long)account_id, country, have_np ? "found" : "not found", (long)real_online,
          (long)real_account, (long)real_country);
+    memcpy(g_fb_online, online_id, sizeof(g_fb_online));
+    memcpy(g_fb_country, country, sizeof(g_fb_country));
+    g_real_getter[H_ONLINE_ID] = real_online;
+    g_real_getter[H_ACCOUNT_ID] = real_account;
+    g_real_getter[H_COUNTRY] = real_country;
 
     static code_t code;
     memset(&code, 0, sizeof(code));
@@ -442,6 +505,8 @@ static int psn_hooks(pid_t pid, intptr_t base, const build_t *b) {
     }
     for (size_t i = 0; i < NHOOKS; i++) g_stub_addr[i] = base + b->stub_area + (intptr_t)stub[i];
     g_hooked_pid = pid;
+    g_fallback_account = account_id;
+    g_stub_used = code.n;
     memset(g_hook_fails, 0, sizeof(g_hook_fails));
     LOGI("patcher: %zu bytes of PSN stubs at 0x%lx", code.n, (long)(base + b->stub_area));
   }
@@ -451,6 +516,11 @@ static int psn_hooks(pid_t pid, intptr_t base, const build_t *b) {
     intptr_t slot = base + b->got[i], now = 0;
     if (mem_read(pid, slot, &now, sizeof(now))) continue;
     if (now == g_stub_addr[i]) { g_hook_fails[i] = 0; continue; }
+    // A getter whose stub lacks the real function, and whose slot the dynamic linker has bound to it
+    // (a library address, not the eboot's lazy-binding stub): use it, so the game gets the console's
+    // own account.
+    if (i <= H_COUNTRY && g_real_getter[i] == 0 && now && (now < base || now >= base + b->stub_area + STUB_AREA_LEN))
+      upgrade_getter(pid, base, b, i, now);
     if (mem_write(pid, slot, &g_stub_addr[i], sizeof(intptr_t)) == 0) {
       set++;
       // A slot still pointing into the eboot is unresolved (lazy binding): the game has not called

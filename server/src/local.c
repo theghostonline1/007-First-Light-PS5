@@ -378,8 +378,95 @@ static void ensure_user(const char *external, const char *id, const char *gamert
                 "inventory", json_object_get(c_inv, "UnlockableItems") ?: json_array(), "unlockables", "challenges",
                 "rewarded", "missions", "scores");
   json_object_set_new(u, "inventory", json_deep_copy(json_object_get(u, "inventory")));
-  json_object_set_new(json_object_get(g_store, "users"), id, u);
+  // A new progression while others exist: the login may have come with another account id than
+  // usual (HITMAN 0.5.2: a launch on the patcher's fallback PSN account got a new, empty profile).
+  // Name the progression with the most XP, the likely intended one.
+  json_t *users = json_object_get(g_store, "users");
+  const char *best = NULL, *k;
+  json_t *o;
+  json_object_foreach(users, k, o) if (!best || uget(o, "xp") > uget(user_get(best), "xp")) best = k;
+  json_object_set_new(users, id, u);
   LOGI("created progression for %s (%s)", id, external);
+  if (best) {
+    json_t *b = user_get(best);
+    LOGW("a new, empty progression %s was made for %s; this console also has %s (%s, level %lld, %lld XP)", id, external, best,
+         jstr(b, "external"), uget(b, "level"), uget(b, "xp"));
+    const char *bext = jstr(b, "external");
+    if (!strncmp(bext, "psn:", 4))
+      diag_warn("New, empty progression for %s. Your earlier one (%s, level %lld) is still there: to use it, set "
+                "psn_account_id = %s in config.ini and restart the game",
+                external, bext, uget(b, "level"), bext + 4);
+    else
+      diag_warn("New, empty progression for %s. Your earlier one (%s, level %lld) is still there", external, bext,
+                uget(b, "level"));
+    notify("007: this login got a new, empty progression. Your earlier one is still there, see the server's warnings");
+  }
+}
+
+// ---------------------------------------------------------------- PSN identity
+// When the patcher writes its PSN stubs without the real getters, the game logs in with the
+// fallback account and gets a new progression. The account of the last real login is kept in
+// <data_dir>/psn_identity so the patcher's fallback (patcher.c psn_identity) can use it instead.
+
+static bool all_digits(const char *s, size_t max) {
+  size_t n = strlen(s);
+  if (!n || n > max) return false;
+  for (; *s; s++)
+    if (*s < '0' || *s > '9') return false;
+  return true;
+}
+
+static bool online_id_ok(const char *s) {
+  size_t n = strlen(s);
+  if (n < 3 || n > 16) return false;
+  for (; *s; s++)
+    if (!isalnum((unsigned char)*s) && *s != '-' && *s != '_') return false;
+  return true;
+}
+
+static void identity_path(char *out, size_t n) { snprintf(out, n, "%s/psn_identity", g_cfg.data_dir); }
+
+bool local_last_psn_identity(char account_id[24], char online_id[17]) {
+  char path[600], line[128] = "", acc[32] = "", oid[32] = "";
+  identity_path(path, sizeof(path));
+  FILE *f = fopen(path, "r");
+  if (!f) return false;
+  bool ok = fgets(line, sizeof(line), f) != NULL;
+  fclose(f);
+  if (!ok || sscanf(line, "%31s %31s", acc, oid) < 1 || !all_digits(acc, 20)) return false;
+  snprintf(account_id, 24, "%s", acc);
+  snprintf(online_id, 17, "%s", online_id_ok(oid) ? oid : "");
+  return true;
+}
+
+// After a PSN login. One with the patcher's own fallback account id is reported, not remembered.
+static void remember_psn_identity(const char *account_id, const char *online_id) {
+  if (!all_digits(account_id, 20)) return;
+  char last[24] = "", last_oid[17] = "";
+  bool had = local_last_psn_identity(last, last_oid);
+  uint64_t fallback = patcher_fallback_account();
+  if (fallback && strtoull(account_id, NULL, 10) == fallback) {
+    if (!had || strcmp(last, account_id))
+      LOGW("the game logged in with the patcher's fallback PSN identity (%s), not the console user's own account "
+           "(set psn_account_id in config.ini to pin one)", account_id);
+    return;
+  }
+  const char *oid = online_id && online_id_ok(online_id) ? online_id : "";
+  if (had && !strcmp(last, account_id) && !strcmp(last_oid, oid)) return;
+  char path[600], tmp[620];
+  identity_path(path, sizeof(path));
+  snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+  FILE *f = fopen(tmp, "w");
+  if (!f) return;
+  fprintf(f, "%s %s\n", account_id, oid);
+  if (fclose(f) != 0 || rename(tmp, path) != 0) {
+    remove(tmp);
+    return;
+  }
+  if (had && strcmp(last, account_id))
+    LOGW("the game logged in as PSN account %s (was %s); the patcher's fallback identity follows it from now on", account_id, last);
+  else
+    LOGI("PSN account %s%s%s remembered for the patcher's fallback identity", account_id, oid[0] ? " / " : "", oid);
 }
 
 typedef struct { long long xp; int level; long long intel; } snap_t;
@@ -902,6 +989,7 @@ static void h_oauth(ctx_t *x) {
   if (*jstr(form, "pId")) snprintf(uid, sizeof(uid), "%s", jstr(form, "pId"));
   else uuid_v5_oid(external, uid);
   ensure_user(external, uid, gamertag);
+  if (!strcmp(platform, "psn")) remember_psn_identity(pid, jstr(form, "psn_onlineid"));
   issue_token(x, uid, user_get(uid));
   json_decref(form);
 }
