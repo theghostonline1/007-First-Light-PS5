@@ -9,8 +9,14 @@ import {Button, Icon, Spinner} from '../ui/kit.jsx';
 import {useHalo} from '../ui/stage.jsx';
 import {rise} from '../../ui.jsx';
 import {GAME} from '../../game.js';
-import {REPORTS_PAGE, collect, reportGame, reportItems, sendReport} from '../data/report.js';
+import {REPORTS_PAGE, collect, onEbootUpload, reportGame, reportItems, sendReport} from '../data/report.js';
 import {ACCENT, BAD, COLOR, GOOD, ON_ACCENT, TINT, px, washGradient} from '../theme.js';
+
+// What the sent card says about the game's eboot.bin, which goes after the report when it was asked for.
+const ebootLine = e => (e.step === 'sending' ? `Sending the game's eboot.bin: ${Math.floor(100 * e.at / e.bytes)}%. You can leave this screen.`
+  : e.step === 'sent' ? 'The game\'s eboot.bin is sent too.'
+    : e.step === 'kept' ? 'theghostonline.dev has this game version\'s eboot.bin already.'
+      : `The game's eboot.bin didn't go: ${e.error}. Send the report again later.`);
 
 const size = n => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} B`);
 
@@ -48,8 +54,10 @@ export function ReportScreen({server, onAskText, show}) {
   const [off, setOff] = useState(() => new Set());
   const [sizes, setSizes] = useState({});
   const [state, setState] = useState({step: 'idle'});   // idle | sending | sent {id} | failed {error}
+  const [eboot, setEboot] = useState(null);   // the eboot.bin upload after the report, when it was asked for
   const items = reportItems(server);
   const game = reportGame(server.status || server.lastStatus);
+  useEffect(() => onEbootUpload(setEboot), []);
 
   // Sizes once, in the background, so the list says what each file weighs before sending.
   useEffect(() => {
@@ -99,7 +107,7 @@ export function ReportScreen({server, onAskText, show}) {
       </motion.View>
       <motion.View variants={rise} className="flex-1 gap-[16px]">
         <View className="rounded-3xl bg-panel/75 border border-white/10 overflow-hidden px-[14px] py-[14px] gap-[2px]">
-          {items.map(item => <Item key={item.key} item={item} on={item.fixed || !off.has(item.key)} bytes={sizes[item.key]} onToggle={toggle} />)}
+          {items.map(item => <Item key={item.key} item={item} on={item.fixed || !off.has(item.key)} bytes={item.bytes ?? sizes[item.key]} onToggle={toggle} />)}
         </View>
         {state.step === 'sent' ? (
           <View className="rounded-3xl border-2 px-[24px] py-[18px] gap-[6px]" style={{borderColor: `${GOOD}88`, backgroundColor: `${GOOD}1a`}}>
@@ -108,6 +116,7 @@ export function ReportScreen({server, onAskText, show}) {
               <Text className="font-display text-[26px] text-snow">{`Report ${state.id}`}</Text>
             </View>
             <Text className="font-mid text-[15px] text-soft">{`Quote it on Discord. Status at ${REPORTS_PAGE}`}</Text>
+            {eboot ? <Text numberOfLines={2} className="font-mid text-[14px] text-muted">{ebootLine(eboot)}</Text> : null}
           </View>
         ) : (
           <View className="flex-row items-center gap-[16px]">

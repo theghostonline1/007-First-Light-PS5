@@ -6,6 +6,8 @@ export const GAME = {
   name: '007 First Light Online',
   word: '007',
   repo: '007-First-Light-PS5',
+  // Whose work is in the server: first in Settings, about (AGPL-3.0).
+  credit: 'With code from Octopussy by The Peacock Project, AGPL-3.0 (github.com/thepeacockproject/Octopussy). Not affiliated with or endorsed by them.',
   report: '007',
   version: '0.4.1',
   app: '0.4.2',  // the app's own version, when only the app changed since the server's

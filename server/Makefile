@@ -3,9 +3,13 @@
 #
 #   make                 PS5 payload, bond-server.elf (ps5-payload-sdk v0.43+ with the jansson port)
 #   make host            the same server for macOS/Linux, build/bond-server-host
+#   make test            the built-in backend end to end, on this computer
+#
+# A payload only starts on firmwares its SDK knows (scripts/check-firmware.py). 14.xx needs ps5-payload-sdk newer than
+# v0.50: its master at dfcd88c5 or the first release after it, with the ports linked in.
 
 # The payload links the SDK's ported jansson, so use the first SDK that has it.
-SDK_CANDIDATES := $(PS5_PAYLOAD_SDK) $(HOME)/ps5sdk/opt/ps5-payload-sdk
+SDK_CANDIDATES := $(PS5_PAYLOAD_SDK) $(HOME)/ps5sdk-projects/ps5-payload-sdk /opt/ps5-payload-sdk
 PS5_SDK ?= $(patsubst %/target/user/homebrew/include/jansson.h,%,$(firstword \
              $(foreach s,$(SDK_CANDIDATES),$(wildcard $(s)/target/user/homebrew/include/jansson.h))))
 LLVM_CONFIG     ?= $(firstword $(wildcard /opt/homebrew/opt/llvm/bin/llvm-config /usr/local/opt/llvm/bin/llvm-config) llvm-config)
@@ -46,7 +50,10 @@ host: $(HOST)
 $(HOST): $(DEPS)
 	$(CC) $(CFLAGS) $(HOST_CFLAGS) -o $@ $(SRCS) $(HOST_LDFLAGS) -ljansson -lpthread
 
+test: $(HOST)
+	python3 -I ../tests/ps5_e2e.py --local
+
 clean:
 	rm -rf build $(ELF)
 
-.PHONY: all host clean
+.PHONY: all host test clean

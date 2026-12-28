@@ -93,9 +93,13 @@ firmware, game version, what happened and `/data/bond-server/server.log`.
 ## Building
 
 ```sh
-make -C server                         # payload: ps5-payload-sdk v0.43+ with jansson
-scripts/package-console.sh <version>   # the payload and the source zip, in dist/
+make -C server                         # the payload
+make -C server test                    # the backend end to end, on your computer
+scripts/package-console.sh <version>   # a release: the payload and the source zip, in dist/
 ```
+
+It needs [ps5-payload-sdk](https://github.com/ps5-payload-dev/sdk) with jansson. For firmware 14.xx it has to be newer than
+v0.50; `scripts/check-firmware.py` says which firmwares a payload starts on.
 
 The game content the payload serves is in `runtime/data` in the source zip.
 

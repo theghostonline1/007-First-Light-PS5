@@ -12,6 +12,9 @@
 //                     lines, the loader's kernel lines and what the kernel said when the game ended.
 //   GET  /__log       server.log's tail (?which=previous for server.log.1, ?tail=bytes)
 //   GET  /__file      a file under the data folder (?name=relative path, ?tail=bytes)
+//   GET  /__eboot     a part of the game's eboot.bin as base64 (?title=, ?offset=, ?bytes= up to 768 KiB): the
+//                     app sends it on to the log site, which asks for an eboot it doesn't have yet, so a
+//                     new game version can be ported from it. X-File-Size: the whole file's bytes.
 //   GET  /__klog      the kernel's message buffer
 //   POST /__launch    starts a game (?title=, ?wait=ms first): the app's Start game.
 // On the Mac, console paths are read under $DIAG_ROOT, so the tests can stand in for the console.
@@ -506,6 +509,8 @@ static const char *title_name(json_t *param) {
   return json_string_value(json_object_get(lang, "titleName"));
 }
 
+static void eboot_magic(const char *path, char out[9]);
+
 static json_t *game_info(const char *title) {
   json_t *o = json_object();
   char from[300] = "", cp[300], p[700];
@@ -564,8 +569,13 @@ static json_t *game_info(const char *title) {
   snprintf(cp, sizeof(cp), "/mnt/sandbox/%s_000/app0/eboot.bin", title);
   char sha[65];
   long long size = 0;
-  if (sha256_file(diag_path(cp, p, sizeof(p)), sha, &size))
-    json_object_set_new(o, "eboot", json_pack("{s:s, s:I, s:s}", "path", cp, "size", (json_int_t)size, "sha256", sha));
+  if (sha256_file(diag_path(cp, p, sizeof(p)), sha, &size)) {
+    json_t *eb = json_pack("{s:s, s:I, s:s}", "path", cp, "size", (json_int_t)size, "sha256", sha);
+    char magic[9] = "";
+    eboot_magic(diag_path(cp, p, sizeof(p)), magic);
+    json_object_set_new(eb, "magic", json_string(magic));   // 7f454c46: a plain ELF; 4f153d1d: a SELF
+    json_object_set_new(o, "eboot", eb);
+  }
   else
     json_object_set_new(o, "eboot", json_pack("{s:s, s:s}", "path", cp, "error", strerror(errno)));
   return o;
@@ -881,6 +891,85 @@ static void file_tail(http_res_t *res, const char *path, size_t tail) {
   text_res(res, 200, text, len);
 }
 
+// ---------------------------------------------------------------- the game's eboot.bin, for a report
+
+// The first 4 bytes as hex.
+static void eboot_magic(const char *path, char out[9]) {
+  uint8_t m[4];
+  int fd = open(path, O_RDONLY);
+  out[0] = 0;
+  if (fd < 0) return;
+  if (read(fd, m, 4) == 4) snprintf(out, 9, "%02x%02x%02x%02x", m[0], m[1], m[2], m[3]);
+  close(fd);
+}
+
+// Where the game's eboot.bin can be read: in its sandbox while it runs, else in the dump folder ShadowMount
+// names in mount.lnk. Returns the (console) path or NULL.
+static const char *eboot_file(const char *title, char *out, size_t n) {
+  char cp[600], p[700];
+  struct stat st;
+  snprintf(cp, sizeof(cp), "/mnt/sandbox/%s_000/app0/eboot.bin", title);
+  if (!stat(diag_path(cp, p, sizeof(p)), &st) && S_ISREG(st.st_mode)) { snprintf(out, n, "%s", cp); return out; }
+  snprintf(cp, sizeof(cp), "/user/app/%s/mount.lnk", title);
+  size_t len = 0;
+  char *lnk = read_file(diag_path(cp, p, sizeof(p)), 4096, &len, NULL);
+  if (!lnk) return NULL;
+  while (len && (lnk[len - 1] == '\n' || lnk[len - 1] == '\r' || lnk[len - 1] == ' ' || lnk[len - 1] == '/')) lnk[--len] = 0;
+  bool ok = len && lnk[0] == '/' && !strstr(lnk, "..") && strlen(lnk) == len;
+  if (ok) snprintf(out, n, "%s/eboot.bin", lnk);
+  free(lnk);
+  return ok && !stat(diag_path(out, p, sizeof(p)), &st) && S_ISREG(st.st_mode) ? out : NULL;
+}
+
+static size_t b64(const uint8_t *in, size_t n, char *out) {
+  static const char A[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  size_t o = 0, i = 0;
+  for (; i + 2 < n; i += 3) {
+    uint32_t v = (uint32_t)in[i] << 16 | (uint32_t)in[i + 1] << 8 | in[i + 2];
+    out[o++] = A[v >> 18]; out[o++] = A[v >> 12 & 63]; out[o++] = A[v >> 6 & 63]; out[o++] = A[v & 63];
+  }
+  if (i < n) {
+    uint32_t v = (uint32_t)in[i] << 16 | (i + 1 < n ? (uint32_t)in[i + 1] << 8 : 0);
+    out[o++] = A[v >> 18]; out[o++] = A[v >> 12 & 63];
+    out[o++] = i + 1 < n ? A[v >> 6 & 63] : '=';
+    out[o++] = '=';
+  }
+  out[o] = 0;
+  return o;
+}
+
+#define EBOOT_PART_MAX (768 * 1024)   // 1 MiB of base64: what the app may send in one request
+
+static void eboot_part(http_res_t *res, const char *title, long long offset, long long bytes) {
+  char cp[640], p[740];
+  if (!eboot_file(title, cp, sizeof(cp))) { http_res_error(res, 404, "no_eboot", "the game's eboot.bin isn't readable now"); return; }
+  int fd = open(diag_path(cp, p, sizeof(p)), O_RDONLY);
+  struct stat st;
+  if (fd < 0 || fstat(fd, &st)) { if (fd >= 0) close(fd); http_res_error(res, 404, "no_eboot", strerror(errno)); return; }
+  if (offset < 0 || offset > st.st_size) { close(fd); http_res_error(res, 416, "bad_offset", "past the end of the file"); return; }
+  if (bytes <= 0 || bytes > EBOOT_PART_MAX) bytes = EBOOT_PART_MAX;
+  if (bytes > st.st_size - offset) bytes = st.st_size - offset;
+  uint8_t *raw = malloc((size_t)bytes + 1);
+  char *text = malloc(((size_t)bytes + 2) / 3 * 4 + 1);
+  size_t got = 0;
+  while (raw && text && got < (size_t)bytes) {
+    ssize_t r = pread(fd, raw + got, (size_t)bytes - got, offset + (off_t)got);
+    if (r < 0 && errno == EINTR) continue;
+    if (r <= 0) break;
+    got += (size_t)r;
+  }
+  close(fd);
+  if (!raw || !text || got != (size_t)bytes) {
+    free(raw); free(text);
+    http_res_error(res, 500, "read", "the eboot couldn't be read");
+    return;
+  }
+  size_t len = b64(raw, got, text);
+  free(raw);
+  snprintf(res->extra_headers, sizeof(res->extra_headers), "X-File-Size: %lld\r\n", (long long)st.st_size);
+  text_res(res, 200, text, len);
+}
+
 #if defined(__PROSPERO__)
 typedef struct { uint32_t size, user_id, app_opt; uint64_t crash_report; uint32_t check_flag; } lnc_param_t;
 int sceUserServiceInitialize(void *params);
@@ -1029,6 +1118,14 @@ bool diag_handle(http_req_t *req, http_res_t *res) {
     query_get(req->query, "tail", v, sizeof(v));
     size_t tail = v[0] ? (size_t)strtoul(v, NULL, 10) : 0;
     file_tail(res, path, tail > TAIL_MAX ? TAIL_MAX : tail);
+  } else if (!strcmp(p, "/__eboot")) {
+    char title[16];
+    query_get(req->query, "title", title, sizeof(title));
+    if (!valid_title(title)) { http_res_error(res, 400, "bad_title", "title=XXXX00000"); return true; }
+    query_get(req->query, "offset", v, sizeof(v));
+    long long offset = v[0] ? strtoll(v, NULL, 10) : 0;
+    query_get(req->query, "bytes", v, sizeof(v));
+    eboot_part(res, title, offset, v[0] ? strtoll(v, NULL, 10) : EBOOT_PART_MAX);
   } else if (!strcmp(p, "/__klog")) {
     size_t size = 0;
     char *text = kernel_log(&size);

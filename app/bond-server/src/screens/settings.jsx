@@ -120,7 +120,8 @@ export function SettingsScreen({server, prefs, onPrefs, show}) {
         {update.newer ? <Text className="font-mid text-[14px] text-soft">{`Get it in Ghost Launcher or from ${RELEASES.replace('https://', '')}`}</Text> : null}
         <View className="flex-1" />
         <View className="gap-[4px]">
-          <Text className="font-mid text-[12px] text-muted leading-[17px]">{`App GPL-3.0, server AGPL-3.0, source with every release on github.com/theghostonline1/${GAME.repo}.`}</Text>
+          {GAME.credit ? <Text className="font-semi text-[13px] text-soft leading-[18px] pb-[2px]">{GAME.credit}</Text> : null}
+          <Text className="font-mid text-[12px] text-muted leading-[17px]">{`App GPL-3.0, server AGPL-3.0. The source of this version: github.com/theghostonline1/${GAME.repo}/tree/v${APP}`}</Text>
           <Text className="font-mid text-[12px] text-muted leading-[17px]">PS5 React, created by half144 and PS5 React contributors (github.com/half144/ps5-react).</Text>
           <Text className="font-mid text-[12px] text-muted leading-[17px]">Inter and Archivo fonts: SIL Open Font License.</Text>
         </View>
