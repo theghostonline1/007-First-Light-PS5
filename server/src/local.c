@@ -1,6 +1,7 @@
 // Local backend: every game route served on the console itself, no PC. Same rules and response
 // shapes as the Mac backend (Octopussy ps5-port: internal/knt services + api/handlers), with the
-// players' state in <data_dir>/profiles.json and the game content in <content_dir> (runtime/data).
+// players' state in <data_dir>/profiles.json and the game content in <content_dir> (server/content).
+// What comes from Octopussy, and the version it was last compared with: server/OCTOPUSSY.md.
 #include <ctype.h>
 #include <limits.h>
 #include <pthread.h>

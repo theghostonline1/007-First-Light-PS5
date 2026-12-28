@@ -101,7 +101,8 @@ scripts/package-console.sh <version>   # a release: the payload and the source z
 It needs [ps5-payload-sdk](https://github.com/ps5-payload-dev/sdk) with jansson. For firmware 14.xx it has to be newer than
 v0.50; `scripts/check-firmware.py` says which firmwares a payload starts on.
 
-The game content the payload serves is in `runtime/data` in the source zip.
+The game content the payload serves (missions, challenges, unlocks, menus) is in `server/content`.
+[server/OCTOPUSSY.md](server/OCTOPUSSY.md) says which version of Octopussy the server was last compared with, and what came from it.
 
 The app in `app/bond-server` runs on [PS5 React](https://github.com/half144/ps5-react).
 `scripts/get-ps5-react.sh` fetches it and applies `app/ps5-react.patch`, then
@@ -130,9 +131,9 @@ reverse engineering of the PS5 version of the game.
 
 ## License
 
-AGPL-3.0, see [LICENSE](LICENSE). The full source code of the payload, with the
-game content it is built from, is `007-ps5-src-<version>.zip` on every release
-page.
+AGPL-3.0, see [LICENSE](LICENSE). This repository is the full source code of the payload and the
+app, with the game content the payload is built from. Each release also has it as
+`007-ps5-src-<version>.zip`.
 
 ## Disclaimer
 

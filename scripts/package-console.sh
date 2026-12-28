@@ -4,8 +4,6 @@
 #   scripts/package-console.sh <version>          the payload, bond-server-<version>.elf
 #   scripts/package-console.sh <version> source   007-ps5-src-<version>.zip and SHA256SUMS: after the console app is
 #                                                 built and committed, because it knows the payload's checksum (sums.js)
-#
-# Needs the backend's content in runtime/data (tools/build_data.py, or the source zip of a release).
 set -eu
 
 VERSION="${1:?usage: $0 <version>}"
@@ -17,17 +15,10 @@ ELF="$DIST/bond-server-$VERSION.elf"
 [ -z "$(git -C "$ROOT" status --porcelain --untracked-files=no)" ] || { echo "uncommitted changes: commit them first"; exit 1; }
 have=$(sed -n 's/^#define HS_VERSION "\(.*\)"/\1/p' "$ROOT/server/src/hs.h")
 [ "$have" = "$VERSION" ] || { echo "HS_VERSION in server/src/hs.h is $have, not $VERSION"; exit 1; }
-[ -f "$ROOT/runtime/data/menucontent.json" ] || { echo "no content in runtime/data: run tools/build_data.py"; exit 1; }
 
 if [ "${2:-}" = source ]; then
   grep -q "$(shasum -a 256 "$ELF" | cut -c1-64)" "$ROOT/app/bond-server/sums.js" || { echo "the app doesn't know bond-server-$VERSION.elf: build the app again"; exit 1; }
-  tmp="$(mktemp -d)"
-  git -C "$ROOT" archive --prefix="$NAME/" HEAD | tar xf - -C "$tmp"
-  mkdir -p "$tmp/$NAME/runtime/data"
-  cp "$ROOT"/runtime/data/*.json "$tmp/$NAME/runtime/data/"
-  rm -f "$DIST/$NAME.zip"
-  (cd "$tmp" && zip -qr -9 "$DIST/$NAME.zip" "$NAME")
-  rm -rf "$tmp"
+  git -C "$ROOT" archive --format=zip -9 --prefix="$NAME/" -o "$DIST/$NAME.zip" HEAD
   (cd "$DIST" && shasum -a 256 *-PPSA*.zip "bond-server-$VERSION.elf" "$NAME.zip" | tee "SHA256SUMS-$VERSION")
   exit 0
 fi

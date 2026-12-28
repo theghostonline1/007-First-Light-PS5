@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Packs the backend content (runtime/data, from tools/build_data.py) into a C file for the payload,
+"""Packs the backend content (server/content) into a C file for the payload,
 so the console needs nothing but bond-server.elf. usage: embed_content.py <data dir> <out.c>"""
 import json, os, sys
 

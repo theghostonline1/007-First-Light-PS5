@@ -1,5 +1,5 @@
 # bond-server: 007 First Light (PS5) online. In-memory game patch plus the whole backend (local.c,
-# game content built in from ../runtime/data); a backend on a computer still works as upstream.
+# game content built in from content/); a backend on a computer still works as upstream.
 #
 #   make                 PS5 payload, bond-server.elf (ps5-payload-sdk v0.43+ with the jansson port)
 #   make host            the same server for macOS/Linux, build/bond-server-host
@@ -19,8 +19,8 @@ ELF  := bond-server.elf
 HOST := build/bond-server-host
 
 SRCS := src/main.c src/config.c src/log.c src/util.c src/http.c src/proxy.c src/local.c src/app.c src/patcher.c src/diag.c
-# The local backend's game content (tools/build_data.py output), built into the payload.
-CONTENT ?= ../runtime/data
+# The local backend's game content, built into the payload.
+CONTENT ?= content
 SRCS += build/content_blob.c
 DEPS := $(SRCS) src/hs.h src/diag.h src/x86stub.h
 
@@ -36,7 +36,7 @@ HOST_LDFLAGS ?= $(shell pkg-config --libs-only-L jansson 2>/dev/null || echo -L/
 all: $(ELF)
 
 build/content_blob.c: ../tools/embed_content.py $(wildcard $(CONTENT)/*.json)
-	@test -f $(CONTENT)/menucontent.json || { echo "no backend content in $(CONTENT): run tools/build_data.py (see README)"; exit 1; }
+	@test -f $(CONTENT)/menucontent.json || { echo "no game content in $(CONTENT)"; exit 1; }
 	@mkdir -p build
 	python3 -I ../tools/embed_content.py $(CONTENT) $@
 

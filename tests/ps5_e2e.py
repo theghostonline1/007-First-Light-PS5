@@ -13,7 +13,7 @@ import json, os, shutil, signal, subprocess, sys, tempfile, time, urllib.error, 
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OCTO_BIN = os.path.join(ROOT, 'runtime', 'octopussy')
-DATA = os.path.join(ROOT, 'runtime', 'data')
+DATA = os.path.join(ROOT, 'server', 'content')
 PROXY_BIN = os.path.join(ROOT, 'server', 'build', 'bond-server-host')
 OCTO_PORT, PROXY_PORT = 18417, 18007
 BASE = f'http://127.0.0.1:{PROXY_PORT}'
