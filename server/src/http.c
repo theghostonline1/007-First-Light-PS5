@@ -526,6 +526,40 @@ static void preview(const char *p, size_t n, char *out, size_t outlen) {
   out[o] = '\0';
 }
 
+// Is this the start of a TLS connection? out gets the host name it asks for.
+static bool tls_hello(const char *buf, size_t n, char *out, size_t outlen) {
+  const unsigned char *p = (const unsigned char *)buf;
+  if (n < 6 || p[0] != 0x16 || p[1] != 3 || p[5] != 1) return false;
+  snprintf(out, outlen, "no host named");
+#define U16(at) ((size_t)p[at] << 8 | p[(at) + 1])
+  size_t at = 5 + 4 + 2 + 32;                       // record, handshake, version, random
+  if (at + 1 > n || (at += 1 + p[at]) + 2 > n) return true;             // session id
+  if ((at += 2 + U16(at)) + 1 > n || (at += 1 + p[at]) + 2 > n) return true;  // ciphers, compression
+  for (at += 2; at + 4 <= n; at += 4 + U16(at + 2)) {  // the extensions
+    if (U16(at)) continue;
+    size_t len = at + 9 <= n ? U16(at + 7) : 0;      // server_name: list length, type, length, name
+    if (len && len < outlen && at + 9 + len <= n) preview(buf + at + 9, len, out, outlen);
+    break;
+  }
+#undef U16
+  return true;
+}
+
+// The game also sends usage data over TLS, which this server doesn't speak and doesn't need: one line per host is
+// enough, or every mission fills the log with them.
+static void log_tls(const char *peer, const char *host) {
+  static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
+  static char            seen[8][64];
+  bool                   known = false;
+  pthread_mutex_lock(&mu);
+  size_t i = 0;
+  for (; i < 8 && seen[i][0] && !known; i++) known = !strncmp(seen[i], host, sizeof(seen[i]) - 1);
+  if (!known && i < 8) snprintf(seen[i], sizeof(seen[i]), "%s", host);
+  else known = true;
+  pthread_mutex_unlock(&mu);
+  if (!known) LOGI("%s tried an encrypted connection (%s), refused. Further ones aren't logged", peer, host);
+}
+
 static void *conn_main(void *arg) {
   conn_t *c = arg;
   int served = 0;
@@ -541,8 +575,9 @@ static void *conn_main(void *arg) {
     if (r <= 0) {
       // A client that never completes a request (TLS, HTTP/2, or a bare connect) would
       // otherwise leave no trace at all.
-      if (!served) {
-        char pv[256];
+      char pv[256];
+      if (!served && !head && tls_hello(c->buf, c->len, pv, sizeof(pv))) log_tls(c->peer, pv);
+      else if (!served) {
         if (head) preview(head, strlen(head), pv, sizeof(pv));
         else preview(c->buf, c->len, pv, sizeof(pv));
         LOGW("%s closed without a complete request (%s): \"%s\"", c->peer,

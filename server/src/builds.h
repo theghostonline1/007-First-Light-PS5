@@ -25,6 +25,12 @@ typedef struct {
   intptr_t    got[NHOOKS];
   int         nstates;     // names in that table; its last one is ECONNECTED
   int         stub_len;    // bytes free at stub_area
+  // How the game is told of a PSN sign-in, for a user whose state it read before the hooks were in; all 0 = not known.
+  intptr_t    check_got;   // the sceNpCheckCallback slot, called on every frame
+  intptr_t    np_cb;       // the callback the game gives sceNpRegisterStateCallbackA
+  intptr_t    np_obj;      // and its userdata, the user object
+  int         np_user;     // offsets in it: the user id,
+  int         np_signed;   // and whether sceNpGetState said signed in
 } build_t;
 
 #define IMAGE_SEGS 32
@@ -37,8 +43,8 @@ typedef struct {
   uint64_t  id;  // tells this exact eboot.bin from any other
 } image_t;
 
-// Opens an eboot.bin (a SELF or a plain ELF) and reads its segment table. Refuses one whose segments are encrypted,
-// as in an installed package: only a dump's can be read.
+// Opens an eboot.bin (a PS4 or PS5 SELF, or a plain ELF) and reads its segment table. Refuses one whose segments are
+// encrypted, as in an official package. A dump's can be read, and so can a repackaged game's that is installed.
 bool image_open(image_t *im, const char *path, char *why, size_t why_n);
 void image_close(image_t *im);
 int  image_read(const image_t *im, uint64_t va, void *buf, size_t n);  // 0 when all n bytes were read

@@ -18,7 +18,7 @@ def check(name, ok, detail=''):
     print(('ok   ' if ok else 'FAIL ') + name + ('' if ok else f'  {detail}'))
 
 
-def eboot(states=40, text_end=0x85100, selfed=False, encrypted=False, **change):
+def eboot(states=40, text_end=0x85100, selfed=False, encrypted=False, magic=0x1D3D154F, **change):
     """text 0x0.., rodata 0x90000, data 0xa0000 (bss behind it), the linker's tables 0xc0000. Returns (bytes, expected)."""
     text, ro, rw, dyn = bytearray(b'\xcc' * text_end), bytearray(0x4000), bytearray(0x4000), bytearray()
     RO, RW, BSS, DY = 0x90000, 0xA0000, 0xA4000, 0xC0000
@@ -42,14 +42,29 @@ def eboot(states=40, text_end=0x85100, selfed=False, encrypted=False, **change):
     lea(0x3010, b'\x48\x8d\x35', strings['kconf.ioi-cloud.com'])
     # SetHSMState
     p = 0x5000
-    text[p:p + 6] = b'\x8b\x1d' + struct.pack('<i', hsm - p - 6)
-    text[p + 6:p + 10] = b'\x39\xc3\x74\x30'
-    text[p + 10:p + 16] = b'\x89\x05' + struct.pack('<i', hsm - p - 16)
+    if change.get('r14'):  # as 01.026.000 has it: mov r14d,[state]; cmp r14d,eax; je far; mov [state],eax
+        text[p:p + 7] = b'\x44\x8b\x35' + struct.pack('<i', hsm - p - 7)
+        text[p + 7:p + 16] = b'\x41\x39\xc6\x0f\x84\x47\x04\x00\x00'
+        text[p + 16:p + 22] = b'\x89\x05' + struct.pack('<i', hsm - p - 22)
+    else:
+        text[p:p + 6] = b'\x8b\x1d' + struct.pack('<i', hsm - p - 6)
+        text[p + 6:p + 10] = b'\x39\xc3\x74\x30'
+        text[p + 10:p + 16] = b'\x89\x05' + struct.pack('<i', hsm - p - 16)
     lea(p + 0x30, b'\x48\x8d\x0d', names)
+
+    # the NP state callback, and the two leas that register it with its object
+    cb, obj = 0x6000, BSS + 0x200
+    text[cb:cb + 35] = (b'\x39\xba\xf0\x02\x00\x00\x0f\x85\xec\x00\x00\x00\x55\x48\x89\xe5\x83\xfe\x02\x48\x8d\xb2\x38\x03\x00\x00'
+                        b'\x0f\x94\x82\x00\x03\x00\x00\x90\x90')
+    if not change.get('no_callback'):
+        lea(0x7000, b'\x48\x8d\x3d', cb)
+        lea(0x7007, b'\x48\x8d\x35', obj)
+    lea(0x7100, b'\x48\x8d\x3d', 0x5000)  # another pair, whose function is something else
+    lea(0x7107, b'\x48\x8d\x35', obj)
 
     got = [RW + 0x2000 + 8 * i for i in range(len(NIDS) + 2)]
     strtab, syms, plt = b'\0', b'\0' * 24, b''
-    for i, nid in enumerate(['AAAAAAAAAAA', *NIDS, 'BBBBBBBBBBB']):
+    for i, nid in enumerate(['AAAAAAAAAAA', *NIDS, '3Zl8BePTh9Y']):
         if nid == change.get('without'):
             nid = 'CCCCCCCCCCC'
         syms += struct.pack('<IBBHQQ', len(strtab), 0x12, 0, 0, 0, 0)
@@ -85,7 +100,7 @@ def eboot(states=40, text_end=0x85100, selfed=False, encrypted=False, **change):
             ents.append(struct.pack('<QQQQ', (i << 20) | 0x2804 | (2 if encrypted and i == 0 else 0), at, len(blob), len(blob)))
             data += bytes(blob) + bytes(-len(blob) % 16)
             at += len(blob) + -len(blob) % 16
-        out = struct.pack('<I', 0x1D3D154F) + bytes(20) + struct.pack('<H', len(ents)) + bytes(6) + b''.join(ents) + head
+        out = struct.pack('<I', magic) + bytes(20) + struct.pack('<H', len(ents)) + bytes(6) + b''.join(ents) + head
         out = out.ljust(0x1000, b'\0') + data
     else:
         out = bytearray(off)
@@ -95,7 +110,8 @@ def eboot(states=40, text_end=0x85100, selfed=False, encrypted=False, **change):
     stub = (text_end + 15) & ~15
     known = change.get('no_states') is None
     want = [strings['https://{0}'], strings['https://auth.hitman.io'], strings['kconf.ioi-cloud.com'], domain, stub, hsm if known else 0,
-            names if known else 0, *got[1:-1], states if known else 0, ((text_end + 0x3FFF) & ~0x3FFF) - stub]
+            names if known else 0, *got[1:-1], states if known else 0, ((text_end + 0x3FFF) & ~0x3FFF) - stub,
+            *((0, 0, 0, 0, 0) if change.get('no_callback') else (got[-1], cb, obj, 0x2f0, 0x300))]
     return bytes(out), want
 
 
@@ -118,12 +134,18 @@ with tempfile.TemporaryDirectory() as tmp:
     data, want = eboot(selfed=True, states=46, text_end=0x87D5D)
     check('a dump\'s SELF, a longer state table, little padding', learn(tmp, '01.027.000', data) == ('learned', '01.027.000', want),
           learn(tmp, '01.027.000', data))
+    data, want = eboot(selfed=True, magic=0xEEF51454, r14=1)  # 54 14 F5 EE: an installed package's eboot.bin, and newer dumps
+    with tempfile.TemporaryDirectory() as tmp5:
+        check('a PS5 SELF', learn(tmp5, '01.026.000', data) == ('learned', '01.026.000', want), learn(tmp5, '01.026.000', data))
     check('both are kept', [b['version'] for b in json.load(open(f'{tmp}/builds.json'))] == ['01.026.000', '01.027.000'])
     data, want = eboot(strings={'UI_CONNECTION_STATUS_ECONNECTED': 'UI_OTHER'}, no_states=1)
     check('no state names: the rest still works', learn(tmp, '1', data)[2] == want, learn(tmp, '1', data))
+    data, want = eboot(no_callback=1)
+    check('no NP state callback: the rest still works', learn(tmp, '1', data)[2] == want, learn(tmp, '1', data))
     before = open(f'{tmp}/builds.json').read()
     for name, kw, reason in (
             ('an encrypted eboot', dict(selfed=True, encrypted=True), 'encrypted'),
+            ('an encrypted PS5 SELF', dict(selfed=True, encrypted=True, magic=0xEEF51454), 'encrypted'),
             ('a missing string', dict(strings={'https://auth.hitman.io': 'https://auth.other.io'}), 'https://auth.hitman.io'),
             ('a string that is there twice', dict(strings={'https://{0}/x': 'https://{0}'}), 'there 2 times'),
             ('a missing import', dict(without='KI4dHLlTNl0'), 'sceNpAuthGetAuthorizationCodeV3'),
@@ -135,6 +157,13 @@ with tempfile.TemporaryDirectory() as tmp:
         got = learn(tmp, '2', junk)
         check(f'refused: {name}', got[0] == 'no' and len(got[1]) > 6, got)
     check('a refused one is not kept', open(f'{tmp}/builds.json').read() == before)
+    data, want = eboot(text_end=0x86000)
+    learn(tmp, '3', data)
+    old = [b for b in json.load(open(f'{tmp}/builds.json')) if b['version'] == '3']
+    del old[0]['np']
+    json.dump(old, open(f'{tmp}/builds.json', 'w'))
+    check('one kept by 0.5.0 is found again', learn(tmp, '3', data) == ('learned', '3', want), learn(tmp, '3', data))
+    data = eboot()[0]
     open(f'{tmp}/builds.json', 'w').write('[{"eboot":"00","version":"x"}, 3')
     check('a damaged builds.json is ignored', learn(tmp, '01.026.000', data)[0] == 'learned')
 

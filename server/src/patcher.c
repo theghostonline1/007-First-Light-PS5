@@ -243,6 +243,21 @@ static size_t stub_auth_code(code_t *c, const char code[16], uint32_t issuer) {
   return at;
 }
 
+// Runs the game's own NP state callback with "signed in", as sceNpCheckCallback does on the game's thread.
+static size_t stub_sign_in(code_t *c, intptr_t cb, intptr_t obj, int user) {
+  size_t at = align16(c);
+  E(0x55);  // push rbp (keeps the stack 16-byte aligned for the call)
+  E(0x48, 0xBA);
+  e64(c, (uint64_t)obj);  // mov rdx, obj
+  E(0x8B, 0xBA);
+  e32(c, (uint32_t)user);              // mov edi, [rdx+user]
+  E(0xBE, 0x02, 0x00, 0x00, 0x00);     // mov esi, SCE_NP_STATE_SIGNED_IN
+  E(0x48, 0xB8);
+  e64(c, (uint64_t)cb);                // mov rax, cb
+  E(0xFF, 0xD0, 0x31, 0xC0, 0x5D, 0xC3);  // call rax; xor eax, eax; pop rbp; ret
+  return at;
+}
+
 typedef enum { FILL_ONLINE_ID, FILL_ACCOUNT_ID, FILL_COUNTRY } fill_t;
 
 // Calls the real function first (when its address is known); if that fails, writes the fallback
@@ -321,6 +336,7 @@ static void psn_identity(char online_id[17], uint64_t *account_id, char country[
 
 static pid_t    g_hooked_pid = -1;
 static intptr_t g_stub_addr[NHOOKS];
+static intptr_t g_sign_in, g_check_real;  // the sign-in stub and the game's real sceNpCheckCallback, 0 = not known
 
 // Code writes go through the debugger path, which keeps the page executable. The PLT shares this
 // page, so its protection must keep execute. XOM pages may not read back; a successful debug write
@@ -336,7 +352,10 @@ static int code_write(pid_t pid, intptr_t addr, const void *buf, size_t n) {
     }
     if (kernel_mprotect(pid, page, span, prot | PROT_READ | PROT_WRITE | PROT_EXEC)) return -1;
     int rc = kernel_proc_copyin(pid, buf, addr, n);
-    if (kernel_mprotect(pid, page, span, prot)) {
+    // While the game starts, its linker holds the map now and then: the same call works a moment later.
+    int kept = -1;
+    for (int t = 0; t < 20 && (kept = kernel_mprotect(pid, page, span, prot)); t++) usleep(1000);
+    if (kept) {
       LOGE("patcher: could not restore protection %d on code page 0x%lx", prot, (long)page);
       rc = -1;
     }
@@ -397,6 +416,8 @@ static int psn_hooks(pid_t pid, intptr_t base, const build_t *b) {
     stub[H_AUTH_CODE] = stub_auth_code(c, auth, 256);
     stub[H_AUTH_POLL] = stub_out32(c, 0);    // auth poll finished, result 0
     stub[H_AUTH_DELETE] = stub_return(c, 0);
+    intptr_t check_real = have_np ? kernel_dynlib_dlsym(pid, np, "sceNpCheckCallback") : 0;
+    size_t   sign_in = b->np_cb ? stub_sign_in(c, base + b->np_cb, base + b->np_obj, b->np_user) : 0;
 
     const size_t room = b->stub_len < STUB_AREA_LEN ? (size_t)b->stub_len : STUB_AREA_LEN;
     if (code.n > room) {
@@ -412,6 +433,8 @@ static int psn_hooks(pid_t pid, intptr_t base, const build_t *b) {
       return -1;
     }
     for (size_t i = 0; i < NHOOKS; i++) g_stub_addr[i] = base + b->stub_area + (intptr_t)stub[i];
+    g_check_real = check_real > 0 ? check_real : 0;
+    g_sign_in = b->np_cb && g_check_real ? base + b->stub_area + (intptr_t)sign_in : 0;
     g_hooked_pid = pid;
     memset(g_hook_fails, 0, sizeof(g_hook_fails));
     LOGI("patcher: %zu bytes of PSN stubs at 0x%lx", code.n, (long)(base + b->stub_area));
@@ -437,6 +460,25 @@ static int psn_hooks(pid_t pid, intptr_t base, const build_t *b) {
     }
   }
   return set;
+}
+
+// The game asks for the sign-in state once, when it makes its user object, and after that only listens to the callback.
+// When it asked before the hooks were in, a user who isn't signed in to PSN stays signed out for it, and its online flow
+// waits behind the PS5's sign-in dialog. Then the next sceNpCheckCallback runs that callback with "signed in" instead.
+static void tell_signed_in(pid_t pid, intptr_t base, const build_t *b) {
+  if (!g_cfg.psn_bypass || g_hooked_pid != pid || !g_sign_in) return;
+  int32_t  user = 0;
+  uint8_t  is_signed = 1;
+  intptr_t slot = base + b->check_got, now = 0;
+  if (mem_read(pid, base + b->np_obj + b->np_user, &user, sizeof(user)) ||
+      mem_read(pid, base + b->np_obj + b->np_signed, &is_signed, sizeof(is_signed)) || mem_read(pid, slot, &now, sizeof(now)))
+    return;
+  bool     late = user > 0 && !is_signed;
+  intptr_t want = late ? g_sign_in : g_check_real;
+  if (late ? now == g_sign_in : now != g_sign_in) return;
+  if (mem_write(pid, slot, &want, sizeof(want))) return;  // the page is busy: on the next tick
+  LOGI(late ? "patcher: the game asked for the sign-in state before the hooks were in, telling it again"
+            : "patcher: the game has the sign-in now");
 }
 
 static void build_patches(const build_t *b, patch_t p[3]) {
@@ -513,7 +555,7 @@ static patch_rc_t patch_process(pid_t pid, intptr_t *base_out, const build_t **b
       LOGI("patcher: eboot base 0x%lx", (long)base);
     }
     if (!b) {
-      // The eboot.bin itself says which build it is. Only an installed package's can't be read: that one is
+      // The eboot.bin itself says which build it is. Only an official package's can't be read: that one is
       // recognised by the strings in memory.
       char why[160] = "";
       int  idx = -2;
@@ -551,7 +593,7 @@ static patch_rc_t patch_process(pid_t pid, intptr_t *base_out, const build_t **b
         LOGI("patcher: %s -> %s", patches[i].what, patches[i].repl);
       }
       if (!ready || !all_written) continue;
-      if (psn_hooks(pid, base, b) < 0) notify("007 local server: PSN bypass failed, see server.log");
+      psn_hooks(pid, base, b);  // tried again on every tick, patcher_main says when it keeps failing
       rodata_done = true;
     }
 
@@ -610,7 +652,7 @@ static void *patcher_main(void *arg) {
   pid_t          handled = -1;
   intptr_t       base = 0;
   const build_t *build = NULL;
-  int            attempts = 0, ticks = 0, last_state = -1000;
+  int            attempts = 0, ticks = 0, last_state = -1000, psn_fails = 0;
   bool           final = false, ahead = false;
   builds_load();
   for (;;) {
@@ -627,7 +669,7 @@ static void *patcher_main(void *arg) {
       }
       handled = -1;
       base = 0;
-      usleep(500 * 1000);
+      usleep(100 * 1000);  // the game asks for the PSN state within its first second
       continue;
     }
     if (pid != handled) {  // a new game process
@@ -638,6 +680,7 @@ static void *patcher_main(void *arg) {
       base = 0;
       build = NULL;
       attempts = 0;
+      psn_fails = 0;
       final = false;
       last_state = -1000;
     }
@@ -671,7 +714,9 @@ static void *patcher_main(void *arg) {
       }
     }
     if (base && build) {
-      psn_hooks(pid, base, build);
+      psn_fails = psn_hooks(pid, base, build) < 0 ? psn_fails + 1 : 0;
+      if (psn_fails == 20) notify("007 local server: PSN bypass failed, see server.log");
+      tell_signed_in(pid, base, build);
       if (++ticks % 50 == 0) verify_patch(pid, base, build);  // every ~5 s
       // Follow the game's connection state so the log shows how far the online flow gets.
       int32_t state;

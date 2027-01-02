@@ -515,7 +515,9 @@ static const char *sandbox_app0(const char *title, char *out, size_t n) {
 static json_t *param_json(const char *title, const char *app0, char *found, size_t found_n) {
   const char *const SRC[] = {NULL, "/system_ex/app/%s/sce_sys/param.json",
                              "/mnt/sandbox/pfsmnt/%s-app0/sce_sys/param.json", "/user/app/%s/sce_sys/param.json",
-                             "/mnt/ext1/user/app/%s/sce_sys/param.json"};
+                             "/mnt/ext1/user/app/%s/sce_sys/param.json",
+                             // an installed package keeps it out of its app0
+                             "/user/appmeta/%s/param.json", "/system_data/priv/appmeta/%s/param.json"};
   for (size_t i = 0; i < sizeof(SRC) / sizeof(SRC[0]); i++) {
     char cp[300], p[700];
     if (SRC[i]) snprintf(cp, sizeof(cp), SRC[i], title);

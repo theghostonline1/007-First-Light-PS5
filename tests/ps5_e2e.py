@@ -9,7 +9,7 @@ usage: tests/ps5_e2e.py            (needs `scripts/backend.sh build` and `make -
        tests/ps5_e2e.py --local    bond-server's own backend (no upstream), the PS5-only setup
 RECORD=<file> writes every exchange as JSON lines, to diff the two modes.
 """
-import json, os, shutil, signal, subprocess, sys, tempfile, time, urllib.error, urllib.request
+import json, os, shutil, signal, socket, ssl, subprocess, sys, tempfile, time, urllib.error, urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OCTO_BIN = os.path.join(ROOT, 'runtime', 'octopussy')
@@ -83,6 +83,7 @@ def main():
         if not ((LOCAL or wait(f'http://127.0.0.1:{OCTO_PORT}/health')) and wait(f'{BASE}/healthz')):
             sys.exit('servers did not start, see ' + tmp)
         run()
+        tls(os.path.join(tmp, 'bond', 'server.log'))
     finally:
         for p in procs:
             p.send_signal(signal.SIGTERM)
@@ -93,6 +94,26 @@ def main():
             shutil.rmtree(tmp, ignore_errors=True)
     print(f'{passed} passed, {failed} failed')
     sys.exit(1 if failed else 0)
+
+def tls(log):
+    """Encrypted connections are refused, and the log names each host once."""
+    for host in ('usage.example', 'usage.example', 'other.example', None):
+        ctx = ssl.create_default_context()
+        ctx.check_hostname = False
+        out = ssl.MemoryBIO()
+        try:
+            ctx.wrap_bio(ssl.MemoryBIO(), out, server_hostname=host).do_handshake()
+        except ssl.SSLWantReadError:
+            pass
+        with socket.create_connection(('127.0.0.1', PROXY_PORT), 5) as s:
+            s.sendall(out.read())
+    with socket.create_connection(('127.0.0.1', PROXY_PORT), 5) as s:   # cut off in the middle of a hello
+        s.sendall(bytes.fromhex('16030100c8010000c40303') + bytes(20))
+    time.sleep(0.5)
+    lines = open(log, encoding='utf-8', errors='replace').read().splitlines()
+    got = [ln.split('(')[1].split(')')[0] for ln in lines if 'tried an encrypted connection' in ln]
+    check('the log names the host of an encrypted connection, once', sorted(got) == ['no host named', 'other.example', 'usage.example'], got)
+    check('and not as unreadable bytes', not [ln for ln in lines if 'x16' in ln], [ln for ln in lines if 'x16' in ln][:2])
 
 def run():
     # --- discovery

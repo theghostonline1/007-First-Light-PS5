@@ -81,7 +81,8 @@ bool image_open(image_t *im, const char *path, char *why, size_t why_n) {
     for (size_t i = 0; i < sizeof(b); i++) im->id = (im->id ^ b[i]) * 1099511628211ULL;
   }
 
-  bool   self = u32(h) == 0x1D3D154F;
+  // 4F 15 3D 1D heads a PS4-style SELF, 54 14 F5 EE a PS5 one; the layout is the same.
+  bool   self = u32(h) == 0x1D3D154F || u32(h) == 0xEEF51454;
   size_t nent = self ? u16(h + 0x18) : 0, elf = self ? 0x20 + 32 * nent : 0;
   if (elf + 0x40 > PAGE_ || memcmp(h + elf, "\x7f" "ELF", 4)) { bad = "eboot.bin is neither a SELF nor an ELF"; goto out; }
   uint64_t phoff = u64(h + elf + 0x20);
@@ -104,7 +105,7 @@ bool image_open(image_t *im, const char *path, char *why, size_t why_n) {
       there = !(props & 0x2) && !(props & 0x8) && u64(h + 0x30 + 32 * e) == im->seg[i].filesz;  // encrypted, compressed
       im->seg[i].off = u64(h + 0x28 + 32 * e);
     }
-    if (!there) { bad = "eboot.bin is encrypted (an installed package, not a dump)"; goto out; }
+    if (!there) { bad = "eboot.bin is encrypted (an official package, not a dump or a repackaged one)"; goto out; }
   }
 out:
   free(h);
@@ -144,7 +145,9 @@ struct finder {
   uint64_t off[64], con[64];  // relocations to EOFFLINE and to ECONNECTED
   int      noff, ncon;
   uint64_t names;
-  set_t    domain, hsm;
+  set_t    domain, hsm, np_cb, np_obj;
+  int      np_user, np_signed;
+  const image_t *im;
 };
 
 static int walk(const image_t *im, uint64_t va, uint64_t size, visit_t visit, finder_t *f) {
@@ -177,11 +180,36 @@ static void see_strings(finder_t *f, const uint8_t *b, uint64_t va, size_t n) {
 
 static bool rip_lea(const uint8_t *p) { return (p[0] == 0x48 || p[0] == 0x4c) && p[1] == 0x8d && (p[2] & 0xC7) == 0x05; }
 
+// The NP state callback (user, state, object): cmp [rdx+user],edi; jne far; ... cmp esi,2; ... sete [rdx+signed].
+static bool np_callback(const uint8_t *b, size_t n, int *user, int *is_signed) {
+  if (b[0] != 0x39 || b[1] != 0xba || b[6] != 0x0f || b[7] != 0x85) return false;
+  bool two = false;
+  for (size_t i = 12; i + 7 <= n; i++) {
+    two |= !memcmp(b + i, "\x83\xfe\x02", 3);
+    if (!two || memcmp(b + i, "\x0f\x94\x82", 3)) continue;
+    *user = i32(b + 2);
+    *is_signed = i32(b + i + 3);
+    return *user > 0 && *is_signed > 0 && *user < 0x10000 && *is_signed < 0x10000;
+  }
+  return false;
+}
+
 static void see_code(finder_t *f, const uint8_t *b, uint64_t va, size_t n) {
   for (size_t i = 0; i < n; i++) {
     const uint8_t *p = b + i;
     if (!rip_lea(p)) continue;
     uint64_t at = va + i, to = at + 7 + (int64_t)i32(p + 3);
+    // lea rdi,callback; lea rsi,object: the arguments of sceNpRegisterStateCallbackA.
+    if (!memcmp(p, "\x48\x8d\x3d", 3) && !memcmp(p + 7, "\x48\x8d\x35", 3)) {
+      uint8_t cb[64];
+      int user, is_signed;
+      if (!image_read(f->im, to, cb, sizeof(cb)) && np_callback(cb, sizeof(cb), &user, &is_signed)) {
+        set_add(&f->np_cb, to);
+        set_add(&f->np_obj, at + 14 + (int64_t)i32(p + 10));
+        f->np_user = user;
+        f->np_signed = is_signed;
+      }
+    }
     if (to == f->str[S_KCONF]) {
       bool size256 = false;  // mov esi,0x100
       for (const uint8_t *q = p - 16; q <= p + 7; q++) size256 |= !memcmp(q, "\xbe\x00\x01\x00\x00", 5);
@@ -193,7 +221,7 @@ static void see_code(finder_t *f, const uint8_t *b, uint64_t va, size_t n) {
         if (q[0] != 0x89 || q[1] != 0x05) continue;
         uint64_t x = at - (uint64_t)(p - q) + 6 + (int64_t)i32(q + 2);
         for (const uint8_t *r = q - 0x14; r < q; r++)
-          if (r[0] == 0x8b && r[1] == 0x1d && at - (uint64_t)(p - r) + 6 + (int64_t)i32(r + 2) == x) set_add(&f->hsm, x);
+          if (r[0] == 0x8b && (r[1] & 0xC7) == 0x05 && at - (uint64_t)(p - r) + 6 + (int64_t)i32(r + 2) == x) set_add(&f->hsm, x);
       }
     }
   }
@@ -240,6 +268,7 @@ bool find_build(const image_t *im, build_t *out, char *why, size_t why_n) {
   int       text = -1, d = -1;
   memset(out, 0, sizeof(*out));
   if (!f) return fail(why, why_n, "out of memory");
+  f->im = im;
 
   for (int i = im->nsegs - 1; i >= 0; i--) {
     if (im->seg[i].type == PT_LOAD_ && (im->seg[i].flags & 1)) text = i;
@@ -278,6 +307,7 @@ bool find_build(const image_t *im, build_t *out, char *why, size_t why_n) {
     for (int h = 0; h < NHOOKS; h++)
       if (!memcmp(str + name, HOOK_NIDS[h].nid, 11) && (str[name + 11] == '#' || !str[name + 11]))
         out->got[h] = (intptr_t)u64(plt + i);
+    if (!memcmp(str + name, "3Zl8BePTh9Y", 11) && (str[name + 11] == '#' || !str[name + 11])) out->check_got = (intptr_t)u64(plt + i);
   }
   for (int h = 0; h < NHOOKS; h++)
     if (!out->got[h]) { fail(why, why_n, "the import %s isn't there", HOOK_NIDS[h].name); goto out; }
@@ -320,13 +350,22 @@ bool find_build(const image_t *im, build_t *out, char *why, size_t why_n) {
   } else {
     out->nstates = 0;
   }
+  if (out->check_got && f->np_cb.n == 1 && f->np_obj.n == 1) {
+    out->np_cb = (intptr_t)f->np_cb.v[0];
+    out->np_obj = (intptr_t)f->np_obj.v[0];
+    out->np_user = f->np_user;
+    out->np_signed = f->np_signed;
+  } else {
+    out->check_got = 0;
+  }
   uint64_t end = im->seg[text].va + im->seg[text].filesz;
   uint64_t stub = (end + 15) & ~15ULL, page_end = (end + PAGE_ - 1) & ~(uint64_t)(PAGE_ - 1);
   out->stub_area = (intptr_t)stub;
   out->stub_len = page_end > stub ? (int)(page_end - stub) : 0;
   // Every address has to lie in the image's own memory.
-  const intptr_t data[] = {out->domain_var, out->hsm_state};
-  for (size_t i = 0; i < 2; i++) {
+  const intptr_t data[] = {out->domain_var, out->hsm_state, out->np_obj ? out->np_obj + out->np_user : 0,
+                           out->np_obj ? out->np_obj + out->np_signed : 0};
+  for (size_t i = 0; i < sizeof(data) / sizeof(data[0]); i++) {
     bool in = !data[i];
     for (int s = 0; s < im->nsegs; s++)
       in |= im->seg[s].type == PT_LOAD_ && (im->seg[s].flags & 2) && (uint64_t)data[i] >= im->seg[s].va &&

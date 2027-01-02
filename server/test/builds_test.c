@@ -26,7 +26,8 @@ static void print_table(const build_t *b) {
   printf("%#lx %#lx %#lx %#lx %#lx %#lx %#lx", (long)b->scheme, (long)b->auth_host, (long)b->domain_def, (long)b->domain_var,
          (long)b->stub_area, (long)b->hsm_state, (long)b->state_names);
   for (int i = 0; i < NHOOKS; i++) printf(" %#lx", (long)b->got[i]);
-  printf(" %d %d\n", b->nstates, b->stub_len);
+  printf(" %d %d %#lx %#lx %#lx %#x %#x\n", b->nstates, b->stub_len, (long)b->check_got, (long)b->np_cb, (long)b->np_obj,
+         b->np_user, b->np_signed);
 }
 
 int main(int argc, char **argv) {
