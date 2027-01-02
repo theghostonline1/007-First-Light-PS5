@@ -3,11 +3,13 @@
 // players' state in <data_dir>/profiles.json and the game content in <content_dir> (server/content).
 // What comes from Octopussy, and the version it was last compared with: server/OCTOPUSSY.md.
 #include <ctype.h>
+#include <dirent.h>
 #include <limits.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -288,6 +290,76 @@ static const char *unlockable_type(const char *id) {
   return u ? jstr(u, "Type") : "Weapon";
 }
 
+// ---------------------------------------------------------------- backups
+// A copy of profiles.json at each start, as <data_dir>/backups/profiles-<UTC time>.json; the newest
+// BACKUP_KEEP are kept. store_save writes by rename, so a copy never catches half a file.
+#define BACKUP_KEEP 10
+
+static int copy_file(const char *from, const char *to) {
+  FILE *in = fopen(from, "rb");
+  if (!in) return -1;
+  FILE *out = fopen(to, "wb");
+  if (!out) {
+    fclose(in);
+    return -1;
+  }
+  char buf[16384];
+  size_t n;
+  int rc = 0;
+  while ((n = fread(buf, 1, sizeof(buf), in)) > 0)
+    if (fwrite(buf, 1, n, out) != n) {
+      rc = -1;
+      break;
+    }
+  if (ferror(in)) rc = -1;
+  fclose(in);
+  if (fclose(out) != 0) rc = -1;
+  return rc;
+}
+
+static int cmp_names(const void *a, const void *b) { return strcmp(*(char *const *)a, *(char *const *)b); }
+
+static void backup_store(void) {
+  struct stat st;
+  if (stat(g_store_path, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size == 0) return;  // nothing yet
+  char root[700], stamp[32], dst[800];
+  snprintf(root, sizeof(root), "%s/backups", g_cfg.data_dir);
+  mkdir(root, 0755);
+  time_t t = time(NULL);
+  struct tm tmv;
+  gmtime_r(&t, &tmv);
+  strftime(stamp, sizeof(stamp), "%Y%m%d-%H%M%S", &tmv);
+  // A name of our own: a second start within the same second gets a suffix, never an existing copy.
+  snprintf(dst, sizeof(dst), "%s/profiles-%s.json", root, stamp);
+  for (int i = 1; access(dst, F_OK) == 0; i++) {
+    if (i > 20) return;
+    snprintf(dst, sizeof(dst), "%s/profiles-%s-%d.json", root, stamp, i);
+  }
+  if (copy_file(g_store_path, dst) != 0) {
+    LOGW("backing up %s to %s failed; removing the partial copy", g_store_path, dst);
+    remove(dst);
+    return;
+  }
+  LOGI("%s backed up to %s (%lld bytes)", g_store_path, dst, (long long)st.st_size);
+  // The oldest beyond BACKUP_KEEP go (the names sort by time).
+  DIR *d = opendir(root);
+  if (!d) return;
+  char *names[256];
+  int n = 0;
+  for (struct dirent *e; (e = readdir(d)) && n < 256;)
+    if (!strncmp(e->d_name, "profiles-", 9) && strstr(e->d_name, ".json")) names[n++] = strdup(e->d_name);
+  closedir(d);
+  qsort(names, (size_t)n, sizeof(names[0]), cmp_names);
+  for (int i = 0; i < n; i++) {
+    if (names[i] && i < n - BACKUP_KEEP) {
+      char p[900];
+      snprintf(p, sizeof(p), "%s/%s", root, names[i]);
+      remove(p);
+    }
+    free(names[i]);
+  }
+}
+
 int local_init(void) {
   const char *dir = g_cfg.content_dir;
   char probe[800];
@@ -350,6 +422,7 @@ int local_init(void) {
   }
 
   snprintf(g_store_path, sizeof(g_store_path), "%s/profiles.json", g_cfg.data_dir);
+  backup_store();
   json_error_t err;
   g_store = json_load_file(g_store_path, 0, &err);
   if (!json_is_object(g_store)) {

@@ -783,6 +783,8 @@ static void list_dir(const char *root, const char *rel, int depth, json_t *files
   if (!d) return;
   for (struct dirent *e; (e = readdir(d));) {
     if (e->d_name[0] == '.') continue;
+    // The dated copies in backups/ would crowd the 300 entries and repeat every file.
+    if (depth == 0 && !strcmp(e->d_name, "backups")) continue;
     char r[600], full[1200];
     snprintf(r, sizeof(r), "%s%s%s", rel, rel[0] ? "/" : "", e->d_name);
     snprintf(full, sizeof(full), "%s/%s", root, r);
