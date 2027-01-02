@@ -74,6 +74,23 @@ function Main({server, prefs, onPrefs}) {
     const title = launchTitle(server.status);
     if (title) { note(`starting ${title} for the player`); server.startGame(title, 1500); show('Starting the game'); }
   }, [server.phase]); // eslint-disable-line react-hooks/exhaustive-deps
+  // At open the cursor is on the Server tab, so the first Cross only moved into the page and the
+  // second started the server. Once the first look at the server shows it isn't running, move the
+  // cursor to the Start tile, so one press starts it. Only once, only while the cursor is still on
+  // the tabs and the Server tab is open, and never while the server runs: then that tile is Stop.
+  const placed = useRef(false);
+  useEffect(() => {
+    if (placed.current || !server.history.length) return;  // history grows by one per look
+    placed.current = true;
+    if (tab !== 'server' || !inTabs || server.up || server.starting || server.busy) return;
+    const place = tries => {
+      const now = focusedKey();
+      if (now && !now.startsWith('tab:')) return;  // the player has moved on
+      if (!focusKey('action') && tries > 0) setTimeout(() => place(tries - 1), 50);  // tile not there yet
+    };
+    place(10);
+  }, [server.history.length]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const startGame = useCallback(() => {
     const title = launchTitle(server.status);
     if (title) { server.startGame(title, 0); show('Starting the game'); }
