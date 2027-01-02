@@ -17,7 +17,8 @@ Tested on a PS5 on firmware 13.60 with game version 01.018.000:
 - Leaderboards, with your best score ranked in
 - Runs with the PC switched off
 
-New in 0.5.0 and tested on a computer only, not in the game yet:
+New in 0.5.0. The server and the app run on a PS5 on firmware 14.23, and the server passes its tests there. Nobody has
+played the game with it yet:
 
 - **Newer game versions, up to 01.026.000.** When the server meets a dump it doesn't know, it works out the patch
   for it from the dump's own `eboot.bin`. On the two versions I have dumps of (01.000.000 and 01.018.000) it finds
@@ -26,7 +27,7 @@ New in 0.5.0 and tested on a computer only, not in the game yet:
   the You Only Live Once campaign, the G2 Glasses, the Missile Pen and its upgrades, the new weapons and outfits,
   and ranks up to 20. Outfits and weapons that IOI gave away through Twitch drops, friend invites or an
   IOI Account are in your inventory from the start.
-- **Firmware 14.00 to 14.42.** The server file of 0.4.x doesn't start there.
+- **Firmware 14.00 to 14.42.** The server file of 0.4.x doesn't start there. 14.23 is the one I tested.
 
 ## How it works
 
@@ -108,7 +109,7 @@ It only patches when it finds every place it needs. If it can't, it leaves the g
 - Anything else: send a report from the app, or send me the decrypted `eboot.bin` and `sce_sys/param.json` in a DM on
   Discord, not in a public channel or an issue.
 
-The game has only been tested on firmware 13.60 so far. On other firmware, pick the Tester role and your firmware in Channels & Roles on [Discord](https://discord.gg/PU9Er858Qp), then post in #007-first-light-testing with your
+I've only played the game on firmware 13.60 so far. On other firmware, pick the Tester role and your firmware in Channels & Roles on [Discord](https://discord.gg/PU9Er858Qp), then post in #007-first-light-testing with your
 firmware, game version, what happened and `/data/bond-server/server.log`.
 
 ## Building
