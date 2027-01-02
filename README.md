@@ -8,7 +8,8 @@ online features and TacSim work.
 
 ## What works
 
-Tested on a PS5 on firmware 13.60 with game version 01.018.000:
+Played on a PS5 on firmware 14.23 with game version 01.026.000 (server 0.5.1), and before that on firmware 13.60 with
+01.018.000:
 
 - Connects online
 - TacSim menus load: escalations with their tiers, operations and activities
@@ -17,17 +18,14 @@ Tested on a PS5 on firmware 13.60 with game version 01.018.000:
 - Leaderboards, with your best score ranked in
 - Runs with the PC switched off
 
-New in 0.5.0. The server and the app run on a PS5 on firmware 14.23, and the server passes its tests there. Nobody has
-played the game with it yet:
+With 01.026.000 also what the game added in 1.3.2, 1.4.0 and 1.4.1: Double or Die, the G2 Glasses, the Missile Pen
+and its upgrades, the new weapons and outfits, and ranks up to 20. You only see what your game version has.
+You Only Live Once, the one-life modifier for a new story, is part of the game itself (Story, Start Story, R3 on the
+difficulty page).
+Outfits and weapons that IOI gave away through Twitch drops, friend invites or an IOI Account are in your inventory from
+the start. Most of the new content has been looked at in the menus, not played through: tell me if something is off.
 
-- **Newer game versions, up to 01.026.000.** When the server meets a dump it doesn't know, it works out the patch
-  for it from the dump's own `eboot.bin`. On the two versions I have dumps of (01.000.000 and 01.018.000) it finds
-  exactly what I had worked out by hand. I don't have a dump of a newer one, so there it's untested.
-- **What the game added in 1.3.2, 1.4.0 and 1.4.1**, only shown to game versions that have it: Double or Die,
-  the You Only Live Once campaign, the G2 Glasses, the Missile Pen and its upgrades, the new weapons and outfits,
-  and ranks up to 20. Outfits and weapons that IOI gave away through Twitch drops, friend invites or an
-  IOI Account are in your inventory from the start.
-- **Firmware 14.00 to 14.42.** The server file of 0.4.x doesn't start there. 14.23 is the one I tested.
+The game keeps TacSim locked until your story is far enough. The server can't change that.
 
 ## How it works
 
@@ -41,16 +39,15 @@ itself. The game content it serves is built in. Nothing on disk is changed.
 
 ## Requirements
 
-- A jailbroken PS5 that loads payloads (tested with Payload Manager 0.6.1 on 13.60)
-- 007 First Light `PPSA11386`, version 01.018.000. A dump of a newer version, up to
-  01.026.000, should work too but nobody has tried it yet. The 01.000.000 disc version
-  stays offline, the game only goes online from the update on.
-- The game's official 01.026.000 package needs firmware 14.40. Below that it has to be a dump that runs on
-  your firmware.
+- A jailbroken PS5 that loads payloads (tested with Payload Manager on 13.60 and 14.23)
+- 007 First Light `PPSA11386`, version 01.018.000 or 01.026.000. The versions in between should work too but nobody has
+  tried them yet. The 01.000.000 disc version stays offline, the game only goes online from the update on.
+- A dump or an installed package, both work as long as the `eboot.bin` isn't encrypted. The game's official 01.026.000
+  package needs firmware 14.40.
 
 ## Install
 
-Grab `007-First-Light-PS5-PPSA99494.zip` and `bond-server-0.5.0.elf` from the
+Grab `007-First-Light-PS5-PPSA99494.zip` and `bond-server-0.5.1.elf` from the
 [latest release](https://github.com/theghostonline1/007-First-Light-PS5/releases/latest).
 
 1. **Install the app.** Unzip `007-First-Light-PS5-PPSA99494.zip` into `/data/homebrew` and
@@ -64,7 +61,7 @@ Grab `007-First-Light-PS5-PPSA99494.zip` and `bond-server-0.5.0.elf` from the
 
 The app is a Media app, so it opens over the game without closing it. It shows what the server sees, and Report sends me the logs when something's wrong.
 
-No Payload Manager? Load `bond-server-0.5.0.elf` with any loader (elfldr on port 9021 works)
+No Payload Manager? Load `bond-server-0.5.1.elf` with any loader (elfldr on port 9021 works)
 before you start the game.
 
 ## Coming from the computer backend
@@ -98,18 +95,18 @@ that file when you update.
 
 ## Other firmware and game versions
 
-Each 007 First Light build needs its own patch table. 01.018.000's is built in. For any other version the server
-reads the `eboot.bin` of the dump, works the table out (about a second) and keeps it in
+Each 007 First Light build needs its own patch table. The ones of 01.018.000 and 01.026.000 are built in. For any other
+version the server reads the game's `eboot.bin`, works the table out (about a second) and keeps it in
 `/data/bond-server/builds.json`. The app's Server tab then shows the version as "set up by the server".
 
 It only patches when it finds every place it needs. If it can't, it leaves the game alone and says why:
 
-- "encrypted (an installed package, not a dump)": the game is installed from a package, so its `eboot.bin` can't
-  be read. It needs a dump, a folder or image with a decrypted `eboot.bin`.
+- "encrypted (an official package, not a dump or a repackaged one)": the `eboot.bin` can't be read. An installed
+  package is fine as long as its `eboot.bin` isn't encrypted, and so is a dump (a folder or an image).
 - Anything else: send a report from the app, or send me the decrypted `eboot.bin` and `sce_sys/param.json` in a DM on
   Discord, not in a public channel or an issue.
 
-I've only played the game on firmware 13.60 so far. On other firmware, pick the Tester role and your firmware in Channels & Roles on [Discord](https://discord.gg/PU9Er858Qp), then post in #007-first-light-testing with your
+I've played the game on firmware 13.60 and 14.23 so far. On other firmware, pick the Tester role and your firmware in Channels & Roles on [Discord](https://discord.gg/PU9Er858Qp), then post in #007-first-light-testing with your
 firmware, game version, what happened and `/data/bond-server/server.log`.
 
 ## Building

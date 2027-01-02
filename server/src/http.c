@@ -545,8 +545,8 @@ static bool tls_hello(const char *buf, size_t n, char *out, size_t outlen) {
   return true;
 }
 
-// The game also sends usage data over TLS, which this server doesn't speak and doesn't need: one line per host is
-// enough, or every mission fills the log with them.
+// The game also tries TLS connections to this address after the sign-in and in missions, most likely its websocket
+// (wss://host:port/ws). Nothing seen so far needs it, and one line per host keeps them from filling the log.
 static void log_tls(const char *peer, const char *host) {
   static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
   static char            seen[8][64];
