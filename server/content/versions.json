@@ -1,0 +1,257 @@
+{
+  "since": {
+    "1.3.2": [
+      "225c1593-f7ba-4298-9ae9-afad098a73ef",
+      "185a5338-433f-42b2-937b-c216d58ee76f"
+    ],
+    "1.4.0": [
+      "0801d362-036a-48c5-ad07-cf63be609c3f",
+      "33bad293-09f9-4e72-be1e-44ae40f10850",
+      "bb1aa723-ba4a-4a0f-b658-126509632cc4",
+      "762a1357-c76d-4730-b570-f12ddfcaa001",
+      "91ab1552-9ca0-4580-a758-a6972a84a19b",
+      "3d236b74-900c-46b1-bf5a-e9e65e0ff96d",
+      "05a55a2a-1745-443c-ba41-21902a030015",
+      "8f75c791-cc47-4f88-8242-7917fb53943f",
+      "bfd2bbf5-cc13-449a-b8d6-d94764a90945",
+      "c7836f4d-b26c-4685-9bf8-9449a4ad587b",
+      "18fdc1a7-6dac-41b7-a076-376606931e72",
+      "fcf2c21c-4765-426f-9269-5042601ec8f4",
+      "68e40298-7ef1-5eec-8a8c-27b3e86c0366",
+      "566f0d62-0a52-5f01-99d1-68e435db6aae",
+      "f354ce2e-8e1b-544c-8159-a8fac3505bb0",
+      "7bd6d34e-31ff-49f3-888f-278846d0b718"
+    ]
+  },
+  "changed": {
+    "1.3.2": {
+      "4c269040-27f4-4f22-b733-5cdafc051bce": {
+        "Gameplay": {
+          "RequiredCheckpoint": ""
+        }
+      },
+      "29c8470e-e865-475d-ac00-446bda1d40af": {
+        "Gameplay": {
+          "RequiredCheckpoint": ""
+        }
+      },
+      "ce75d821-6c24-4006-87b3-0aa21a68d689": {
+        "Gameplay": {
+          "RequiredCheckpoint": ""
+        }
+      },
+      "11ba6d05-0a5c-42a8-a53b-766e845d2404": {
+        "Gameplay": {
+          "RequiredCheckpoint": ""
+        }
+      },
+      "bab91fc6-6ce2-42eb-ba38-7d938da6179c": {
+        "Gameplay": {
+          "RequiredCheckpoint": ""
+        }
+      },
+      "4c12c5a1-4d26-4a00-b21a-b5c82d4f92cd": {
+        "Gameplay": {
+          "RequiredCheckpoint": ""
+        }
+      },
+      "1f794ee9-e46d-45b0-9f90-d4b65670c084": {
+        "Ui": {
+          "Goal": "",
+          "Objectives": [
+            "Pepper_Pillbug_Goal_Name"
+          ]
+        }
+      },
+      "1b843de3-3d62-4ff1-b016-18930e4fb983": {
+        "Ui": {
+          "Goal": "",
+          "Objectives": [
+            "Pepper_Pillbug_Goal_Name"
+          ]
+        }
+      },
+      "cba19b9b-b422-481c-a116-a61c16ae4e97": {
+        "Ui": {
+          "Goal": "",
+          "Objectives": [
+            "Pepper_Pillbug_Goal_Name"
+          ]
+        }
+      },
+      "8a1acef7-8157-4d2c-bc65-04c6b145e4c8": {
+        "Gameplay": {
+          "RequiredCheckpoint": ""
+        },
+        "Ui": {
+          "Goal": "",
+          "Objectives": [
+            "Pepper_Pillbug_Goal_Name"
+          ]
+        }
+      },
+      "6f4253bc-97a4-438a-b736-db3daf4a228e": {
+        "KntDefinition": {
+          "Image": "images/tacticalsims/escalations/pepper/s_pepper_cricket_challenge_tier01.jpg",
+          "HighResImage": "images/tacticalsims/escalations/pepper/pepper_cricket_challenge_tier01.jpg"
+        }
+      },
+      "0a8ea117-cf9a-430c-949c-2bb3d5abf753": {
+        "KntDefinition": {
+          "Image": "images/tacticalsims/escalations/pepper/s_pepper_cricket_challenge_tier02.jpg",
+          "HighResImage": "images/tacticalsims/escalations/pepper/pepper_cricket_challenge_tier02.jpg"
+        }
+      },
+      "be029198-c120-4982-82cc-1d50a639986c": {
+        "KntDefinition": {
+          "Image": "images/tacticalsims/escalations/pepper/s_pepper_cricket_challenge_tier03.jpg",
+          "HighResImage": "images/tacticalsims/escalations/pepper/pepper_cricket_challenge_tier03.jpg"
+        }
+      },
+      "81391326-6ec7-482c-b691-4a711e29fb11": {
+        "KntDefinition": {
+          "Image": "images/tacticalsims/escalations/pepper/s_pepper_cricket_challenge_completeescalation.jpg",
+          "HighResImage": "images/tacticalsims/escalations/pepper/pepper_cricket_challenge_completeescalation.jpg"
+        }
+      },
+      "c1656c21-ce8b-46e3-8e09-272b43564ad2": {
+        "KntDefinition": {
+          "Image": "images/tacticalsims/escalations/pepper/s_pepper_cricket_challenge_nogadgets.jpg",
+          "HighResImage": "images/tacticalsims/escalations/pepper/pepper_cricket_challenge_nogadgets.jpg"
+        }
+      },
+      "93d029dc-4f97-4ee3-a7ec-5490dc472152": {
+        "KntDefinition": {
+          "Image": "images/tacticalsims/escalations/pepper/s_pepper_cricket_challenge_disconnected.jpg",
+          "HighResImage": "images/tacticalsims/escalations/pepper/pepper_cricket_challenge_disconnected.jpg"
+        }
+      },
+      "1757a1f1-24a6-4144-830a-5d8237b70140": {
+        "KntDefinition": {
+          "Image": "images/tacticalsims/escalations/pepper/s_pepper_cricket_challenge_copythat.jpg",
+          "HighResImage": "images/tacticalsims/escalations/pepper/pepper_cricket_challenge_copythat.jpg"
+        }
+      },
+      "b8b65c84-af98-44a4-a841-6fe4a4162adf": {
+        "KntDefinition": {
+          "Image": "images/tacticalsims/escalations/pepper/s_pepper_cricket_challenge_firehazard.jpg",
+          "HighResImage": "images/tacticalsims/escalations/pepper/pepper_cricket_challenge_firehazard.jpg"
+        }
+      },
+      "0fe3052a-79ba-4f84-9c75-24690ba8e491": {
+        "KntDefinition": {
+          "Image": "images/tacticalsims/escalations/pepper/s_pepper_pillbug_challenge_tier01.jpg",
+          "HighResImage": "images/tacticalsims/escalations/pepper/pepper_pillbug_challenge_tier01.jpg"
+        }
+      },
+      "5f330a38-988a-4536-b390-15bb6a79f335": {
+        "KntDefinition": {
+          "Image": "images/tacticalsims/escalations/pepper/s_pepper_pillbug_challenge_tier02.jpg",
+          "HighResImage": "images/tacticalsims/escalations/pepper/pepper_pillbug_challenge_tier02.jpg"
+        }
+      },
+      "57f0577e-8630-41ff-9f93-fa6aaa421374": {
+        "KntDefinition": {
+          "Image": "images/tacticalsims/escalations/pepper/s_pepper_pillbug_challenge_tier03.jpg",
+          "HighResImage": "images/tacticalsims/escalations/pepper/pepper_pillbug_challenge_tier03.jpg"
+        }
+      },
+      "38e53891-3d34-425c-98f6-f8e0f1abce49": {
+        "KntDefinition": {
+          "Image": "images/tacticalsims/escalations/pepper/s_pepper_pillbug_challenge_completeescalation.jpg",
+          "HighResImage": "images/tacticalsims/escalations/pepper/pepper_pillbug_challenge_completeescalation.jpg"
+        }
+      },
+      "e37cf338-0568-43a0-bba7-874f44bae1b1": {
+        "KntDefinition": {
+          "Image": "images/tacticalsims/escalations/pepper/s_pepper_pillbug_challenge_noseetv.jpg",
+          "HighResImage": "images/tacticalsims/escalations/pepper/pepper_pillbug_challenge_noseetv.jpg"
+        }
+      },
+      "009abd94-090d-49dc-bfe6-f8633d52eb76": {
+        "Definition": {
+          "Name": "PEPPER_PILLBUG_NEVERSPOTTED_TITLE",
+          "Description": "PEPPER_PILLBUG_NEVERSPOTTED_DESC"
+        },
+        "KntDefinition": {
+          "Image": "images/tacticalsims/escalations/pepper/s_pepper_pillbug_challenge_neverspotted.jpg",
+          "HighResImage": "images/tacticalsims/escalations/pepper/pepper_pillbug_challenge_neverspotted.jpg"
+        }
+      },
+      "5119cd9c-370e-43cd-9ae9-cdcb3bc1197b": {
+        "KntDefinition": {
+          "Image": "images/tacticalsims/operations/magnolia/challenges/jewelbeetle_challenge_s_unseen.png",
+          "HighResImage": "images/tacticalsims/operations/magnolia/challenges/jewelbeetle_challenge_unseen.png"
+        }
+      },
+      "4e8d4b53-47e9-4b24-9417-4f7f553cbcb0": {
+        "KntDefinition": {
+          "Image": "images/tacticalsims/operations/magnolia/challenges/jewelbeetle_challenge_s_pacifist.png",
+          "HighResImage": "images/tacticalsims/operations/magnolia/challenges/jewelbeetle_challenge_pacifist.png"
+        }
+      },
+      "bbbd36f5-194c-40e4-9c10-2583b95cc79f": {
+        "KntDefinition": {
+          "Image": "images/tacticalsims/operations/magnolia/challenges/jewelbeetle_challenge_s_green_fingers_v2.png",
+          "HighResImage": "images/tacticalsims/operations/magnolia/challenges/jewelbeetle_challenge_green_fingers_v2.png"
+        }
+      },
+      "4c564f61-66cc-4430-a3d8-14d647febc41": {
+        "KntDefinition": {
+          "Image": "images/tacticalsims/operations/magnolia/challenges/jewelbeetle_challenge_s_false_alarm.png",
+          "HighResImage": "images/tacticalsims/operations/magnolia/challenges/jewelbeetle_challenge_false_alarm.png"
+        }
+      },
+      "fb3a1944-824f-4c12-9873-6b8d09d948e9": {
+        "KntDefinition": {
+          "Image": "images/tacticalsims/operations/magnolia/challenges/jewelbeetle_challenge_s_jungle_heist.png",
+          "HighResImage": "images/tacticalsims/operations/magnolia/challenges/jewelbeetle_challenge_jungle_heist.png"
+        }
+      },
+      "8ce1262b-6040-4daa-bd19-a336bac20632": {
+        "KntDefinition": {
+          "Image": "images/tacticalsims/operations/magnolia/challenges/jewelbeetle_challenge_s_master_of_the_jungle.png",
+          "HighResImage": "images/tacticalsims/operations/magnolia/challenges/jewelbeetle_challenge_master_of_the_jungle.png"
+        }
+      },
+      "b5ae74d6-3f19-4c4d-b383-bf33605c26bc": {
+        "Category": "gadget_mine"
+      },
+      "6d9cac88-d252-4c35-a77c-c8b3ce6325b2": {
+        "Image": "images/TacticalSims/unlockables/gadget_upgrades/Upgrade_Duration.png"
+      },
+      "30ebe91d-06df-4281-a35c-f6fa91c518e2": {
+        "Image": "images/TacticalSims/unlockables/gadget_upgrades/Upgrade_Duration.png"
+      },
+      "99ec624e-40d2-4190-b005-85ae1edd1732": {
+        "Title": "UI_UNLOCKABLE_OUTFIT_LE CHIFFRE_CASINO_SUIT_NAME",
+        "Description": "UI_UNLOCKABLE_OUTFIT_LE CHIFFRE_CASINO_SUIT_DESC",
+        "Image": "images/TacticalSims/unlockables/outfit_le chiffre_casino_suit.png"
+      },
+      "0839a680-7535-480a-8bca-edd7b2df95d5": {
+        "Title": "UI_UNLOCKABLE_OUTFIT_BURGERKING_MIDNIGHT_RAY_NAME",
+        "Description": "UI_UNLOCKABLE_OUTFIT_BURGERKING_MIDNIGHT_RAY_DESC",
+        "Image": "images/TacticalSims/unlockables/outfit_burgerking_midnight_ray.png",
+        "Category": "formal"
+      },
+      "ea14a3c7-8104-4074-a5b9-be4c70b83a06": {
+        "Title": "UI_UNLOCKABLE_OUTFIT_NVIDIA_DARING_ELITE_NAME",
+        "Description": "UI_UNLOCKABLE_OUTFIT_NVIDIA_DARING_ELITE_DESC",
+        "Image": "images/TacticalSims/unlockables/outfit_daring_elite.png"
+      },
+      "f70d597f-c08f-495e-818a-1e7b2eef2a74": {
+        "Title": "UI_UNLOCKABLE_OUTFIT_BURGERKING_DIAMOND_IN_THE_ROUGH_NAME",
+        "Description": "UI_UNLOCKABLE_OUTFIT_BURGERKING_DIAMOND_IN_THE_ROUGH_DESC",
+        "Image": "images/TacticalSims/unlockables/outfit_diamond_in_the_rough.png",
+        "Category": "casual"
+      }
+    },
+    "1.4.0": {
+      "c7d77370-3e30-4bca-a0b4-dd3a6340a55c": {
+        "Title": "UI_UNLOCKABLE_OUTFIT_COCACOLA_FOREST_OPERATIVE_NAME",
+        "Description": "UI_UNLOCKABLE_OUTFIT_COCACOLA_FOREST_OPERATIVE_DESC",
+        "Image": "images/TacticalSims/unlockables/outfit_cocacola_forest_operative.png"
+      }
+    }
+  }
+}

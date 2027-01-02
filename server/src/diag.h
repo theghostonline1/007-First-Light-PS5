@@ -43,3 +43,8 @@ bool diag_handle(http_req_t *req, http_res_t *res);
 
 // The console's path for p: on the Mac, $DIAG_ROOT + p, so tests can stand in for the console.
 const char *diag_path(const char *p, char *out, size_t n);
+
+// The game's eboot.bin as a path to open: from its sandbox while it runs, else from the dump ShadowMount mounted.
+bool diag_eboot(const char *title, char *out, size_t n);
+// The game's contentVersion from param.json, or "unknown".
+void diag_game_version(const char *title, char *out, size_t n);

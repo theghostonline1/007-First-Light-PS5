@@ -102,7 +102,8 @@ function GameCard({server}) {
   if (!g) {
     // With the server stopped the app looks for the game itself.
     const ids = (s?.installed || []).map(i => i.title);
-    const here = ids.length ? ids : GAME.titles.map(t => t.id).filter(id => FileSystem.exists(`/user/app/${id}`) || FileSystem.exists(`/system_ex/app/${id}`));
+    // Console storage, then the M.2 SSD expansion slot (/mnt/ext1).
+    const here = ids.length ? ids : GAME.titles.map(t => t.id).filter(id => ['/user/app', '/system_ex/app', '/mnt/ext1/user/app'].some(root => FileSystem.exists(`${root}/${id}`)));
     const label = here.length ? GAME.titles.find(t => t.id === here[0])?.label || here[0] : 'No game found';
     return (
       <View className="w-[330px] h-[194px] rounded-2xl bg-ink/45 border border-white/10 p-[20px] justify-between">
@@ -114,7 +115,7 @@ function GameCard({server}) {
       </View>
     );
   }
-  const v = versionCheck(info);
+  const v = versionCheck(info, s);
   const eboot = ebootCheck(info);
   const label = GAME.titles.find(t => t.id === g.title)?.label || info?.name || g.title;
   return (

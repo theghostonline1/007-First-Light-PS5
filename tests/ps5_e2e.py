@@ -293,6 +293,7 @@ def run():
 
     if LOCAL:
         old_client()
+        game_1_4()
 
 LATER_TAGS = {'magnolia_jewelbeetle', 'rose_tigerbeetle'}  # added in game 1.3.0
 
@@ -313,7 +314,7 @@ def old_client():
         return req('POST', f'/services/{service}/{method}', body if body is not None else {}, auth)
     # a client that never sent its version still gets everything
     st, _, menu = osvc('GetMenuContent')
-    check('no version yet: all missions', st == 200 and len(menu['Missions']) == 71, len(menu.get('Missions', [])))
+    check('no version yet: all missions', st == 200 and len(menu['Missions']) == 72, len(menu.get('Missions', [])))
     st, _, _ = osvc('GetBlobOfflineCacheDatabaseDiff', {'productVersion': '1, 1, 1, 0'}, 'AuthenticationService')
     check('1.1.1 offline cache diff', st == 200, st)
     st, _, menu = osvc('GetMenuContent')
@@ -340,5 +341,110 @@ def old_client():
     st, _, _ = osvc('GetBlobOfflineCacheDatabaseDiff', {'productVersion': '1, 3, 1, 0'}, 'AuthenticationService')
     st, _, menu = osvc('GetMenuContent')
     check('1.3.1 again: all missions', st == 200 and len(menu['Missions']) == 71, len(menu.get('Missions', [])))
+
+ARENA = '97a9b5bb-d372-41a4-b854-bd6e0c4f7aa9'  # Double or Die
+G2, MISSILE_PEN = '0801d362-036a-48c5-ad07-cf63be609c3f', '7bd6d34e-31ff-49f3-888f-278846d0b718'
+SLOT_B, SLOT_C = '566f0d62-0a52-5f01-99d1-68e435db6aae', 'f354ce2e-8e1b-544c-8159-a8fac3505bb0'
+
+def game_1_4():
+    """PS5 01.024.000 and later are game 1.4.0 and 1.4.1: a menu route of their own, Double or Die, 20 ranks, and the
+    weapons, gadgets and outfits IOI's 1.4.0 notes list. Each client only gets what its version knows."""
+    form = ('grant_type=external_psn&psn_userid=3333333333333333333&pId=&authcode=bond-ps5-local-3'
+            '&psn_issuerid=256&psn_onlineid=NewBuild026&fsp=false&product_id=EP3969-PPSA11386_00-007FIRSTLIGHT000'
+            '&psn_cid=&buildid=1&locale=en&rgn=eu&gs=ps4-prod_1')
+    st, _, tok = req('POST', '/oauth/token', form)
+    auth = {'Authorization': 'bearer ' + tok['access_token']}
+    def call(service, method, body=None, raw=False):
+        st, _, b = req('POST', f'/services/{service}/{method}', body if body is not None else {}, auth, raw)
+        return b if st == 200 else (st, b)
+    st, _, init = req('POST', '/authentication/api/configuration/Init?configName=ps4-prod', {}, auth)
+    check('1.4: Init by POST', st == 200 and init['profileid'], (st, init))
+    def version(v):
+        call('AuthenticationService', 'GetBlobOfflineCacheDatabaseDiff', {'productVersion': v})
+        menu = call('KntAggregateService', 'GetMenuContent')
+        return (menu, {u['UnlockableState']['Id']: u for u in call('KntInventoryService', 'GetUnlockables')},
+                {i['Id']: i['Amount'] for i in call('KntInventoryService', 'GetInventory')['UnlockableItems']},
+                {c['State']['Id']: c for c in call('KntProgressionService', 'GetChallenges', {'query': 'all'})})
+    seen = {v: version(v) for v in ('1, 1, 1, 0', '1, 3, 1, 0', '1, 3, 2, 0', '1, 4, 0, 0', '1, 4, 1, 0')}
+    shape = {v: (len(m['Missions']), len(m['PlayerLevels']['XpThresholds']), len(u), len(c),
+                 'KNT_Arenas' in [l['Name'] for l in m['MissionLists']]) for v, (m, u, _, c) in seen.items()}
+    check('each version gets its own missions, ranks, unlockables and challenges', shape == {
+        '1, 1, 1, 0': (66, 15, 105, 322, False), '1, 3, 1, 0': (71, 15, 105, 337, False), '1, 3, 2, 0': (71, 15, 107, 337, False),
+        '1, 4, 0, 0': (72, 19, 122, 359, True), '1, 4, 1, 0': (72, 19, 122, 359, True)}, shape)
+    check('the ranks an older client knows', seen['1, 1, 1, 0'][0]['PlayerLevels']['XpThresholds'] ==
+          [3950 * i for i in range(1, 15)] + [100000], seen['1, 1, 1, 0'][0]['PlayerLevels'])
+    older = set(seen['1, 3, 1, 0'][2])
+    check('older clients own nothing they have no text or art for', not {G2, MISSILE_PEN} & older and
+          older == set(seen['1, 1, 1, 0'][2]), len(older))
+    casino = '99ec624e-40d2-4190-b005-85ae1edd1732'
+    check('names follow the version', [seen[v][1][casino]['Title'] for v in ('1, 1, 1, 0', '1, 3, 2, 0')] ==
+          ['Casino Suit', 'UI_UNLOCKABLE_OUTFIT_LE CHIFFRE_CASINO_SUIT_NAME'])
+    menu, unl, inv, ch = seen['1, 4, 1, 0']
+    check('1.4: escalations are open from the start', not any(m['Gameplay']['RequiredCheckpoint'] for m in menu['Missions']
+          for l in menu['MissionLists'] if l['Name'] == 'KNT_Escalations' and m['id'] in l['Missions']))
+    owned = {'0801d362', '8f75c791', 'bfd2bbf5', '18fdc1a7', 'fcf2c21c', '68e40298', '225c1593', MISSILE_PEN[:8]}
+    check('1.4: free items are owned', owned <= {i[:8] for i in inv}, owned - {i[:8] for i in inv})
+    check('1.4: and shown as owned', all(unl[i]['UnlockableState']['State'] == 1 for i in unl if i[:8] in owned))
+    shop = {u['Title'].split('_NAME')[0].split('_')[-1]: (u['RequiredLevel'], u['PriceValue']) for i, u in unl.items()
+            if i not in seen['1, 3, 2, 0'][1] and u['IntelShop']}
+    check('1.4: shop levels and prices are the patch notes\'', sorted(shop.values()) == sorted(
+        [(15, 4000), (16, 4000), (17, 4000), (10, 3000), (13, 4000), (20, 15000), (5, 20000)]), shop)
+    # the menu 1.4 asks for
+    v2 = call('KntAggregateService', 'GetMenuContentV2')
+    check('V2: the same missions, one level down', [m['Mission'] for m in v2['Missions']] == menu['Missions'])
+    check('V2: what each needs', all(set(m) == {'Mission', 'EnginePackageNames', 'IoiAccountEntitlements', 'PlatformEntitlements'} and
+                                     m['PlatformEntitlements'] == (m['Mission']['Gameplay'].get('Entitlements') or []) for m in v2['Missions']))
+    check('V2: lists, progress and ranks', all(v2[k] == menu[k] for k in ('MissionLists', 'MissionProgressions', 'PlayerLevels')))
+    known = {m['Mission']['id'] for m in v2['Missions']}
+    check('V2: lists name only missions it has', all(set(l['Missions']) <= known for l in v2['MissionLists']))
+    # only what came out: these are in the PC files, not in any patch notes
+    unreleased = {'728d5de6', 'c48441df', '7bcd43d9', '41a3cd28'}
+    check('no unreleased missions', not unreleased & {i[:8] for i in known})
+    # Double or Die
+    play = call('KntSessionService', 'GetForPlay', {'missionId': ARENA})
+    check('Double or Die starts', play['Static']['Mission']['id'] == ARENA and play['Static']['Mission']['Gameplay']['Type'] == 4 and
+          play['Dynamic']['NewSessionId'], str(play)[:300])
+    mosaic = call('KntProgressionService', 'GetChallengeMosaic', {'missionId': ARENA, 'profileId': init['profileid']})['Challenges']
+    check('its 22 challenges', len([c for c in mosaic if c['KntDefinition']['Tags'][0] == 'arenas']) == 22, len(mosaic))
+    first = next(i for i, c in ch.items() if c['Definition']['Name'] == 'TSIM_ARENAS_COMPLETEARENA01_TITLE')
+    before = call('KntProfileService', 'GetPlayerProgression')['PlayerProgression']['Xp']
+    for _ in range(2):  # the second time pays nothing
+        call('KntSessionService', 'CompleteActiveChallenge', {'challengeId': first})
+    now = call('KntProfileService', 'GetPlayerProgression')['PlayerProgression']['Xp']
+    check('an arena challenge pays once', now - before == 500, (before, now))
+    stop = call('KntSessionService', 'StopSession', {'score': 1200, 'gameTime': 321.5})
+    check('StopSession has GameTime', stop['GameTime'] == stop['CompletionTime'] == 321.5 and stop['MissionType'] == 4, str(stop)[:300])
+    # the other gadget slots, by rank and story
+    def slots():
+        items = {i['Id']: i['Amount'] for i in call('KntInventoryService', 'GetInventory')['UnlockableItems']}
+        return SLOT_B in items, SLOT_C in items, items[MISSILE_PEN]
+    check('one Missile Pen to start with', slots() == (False, False, 1), slots())
+    rank = lambda: call('KntProfileService', 'GetPlayerProgression')['PlayerProgression']['Level']
+    done = iter(sorted((i for i, c in ch.items() if c['KntDefinition']['Rewards']['Xp']), key=lambda i: -ch[i]['KntDefinition']['Rewards']['Xp']))
+    def climb(to):
+        while rank() < to:
+            call('KntSessionService', 'CompleteActiveChallenge', {'challengeId': next(done)})
+    climb(8)
+    check('rank 8 alone gives no slot', slots() == (False, False, 1), slots())
+    call('CustomProfileDataService', 'Write', {'key': 'CustomProfileCheckpoints', 'data': '{"data":["Sunflower_Cine_Start"]}'})
+    check('with the story: the second one', slots() == (True, False, 2), slots())
+    climb(15)
+    check('rank 15: the third', slots() == (True, True, 3), slots())
+    climb(20)
+    check('20 ranks', rank() == 20, rank())
+    gilded = '05a55a2a-1745-443c-ba41-21902a030015'
+    u = {x['UnlockableState']['Id']: x for x in call('KntInventoryService', 'GetUnlockables')}[gilded]
+    check('rank 20: the Gilded SMG can be bought', u['CanBuy'] and u['LevelOk'], u)
+    call('KntInventoryService', 'AcquireUnlockable', {'unlockableId': gilded, 'priceCurrency': 'Intel', 'priceAmount': 15000})
+    check('and is owned', gilded in {i['Id'] for i in call('KntInventoryService', 'GetInventory')['UnlockableItems']})
+    call('AuthenticationService', 'GetBlobOfflineCacheDatabaseDiff', {'productVersion': '1, 3, 1, 0'})
+    check('back on 1.3.1: its highest rank, nothing newer', rank() == 16 - (call('KntProfileService', 'GetPlayerProgression')
+          ['PlayerProgression']['Xp'] < 100000) and gilded not in {i['Id'] for i in call('KntInventoryService', 'GetInventory')['UnlockableItems']}, rank())
+    # Octopussy 7fb37b0: a byte after the JSON overflows a buffer in the game
+    for m, p, b in (('GET', '/health', None), ('GET', '/files/onlineconfig.json', None), ('GET', '/?issuer=256', None),
+                    ('POST', '/services/SharedProfileService/GetFriendsCount', {}), ('POST', '/services/KntAggregateService/GetMenuContentV2', {}),
+                    ('POST', '/services/KntInventoryService/AcquireUnlockable', {})):
+        st, _, raw = req(m, p, b, auth, raw=True)
+        check(f'nothing after the JSON of {p}', st == 200 and raw == raw.rstrip() and json.loads(raw) is not None, (st, raw[-20:]))
 
 main()

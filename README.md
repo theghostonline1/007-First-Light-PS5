@@ -17,6 +17,17 @@ Tested on a PS5 on firmware 13.60 with game version 01.018.000:
 - Leaderboards, with your best score ranked in
 - Runs with the PC switched off
 
+New in 0.5.0 and tested on a computer only, not in the game yet:
+
+- **Newer game versions, up to 01.026.000.** When the server meets a dump it doesn't know, it works out the patch
+  for it from the dump's own `eboot.bin`. On the two versions I have dumps of (01.000.000 and 01.018.000) it finds
+  exactly what I had worked out by hand. I don't have a dump of a newer one, so there it's untested.
+- **What the game added in 1.3.2, 1.4.0 and 1.4.1**, only shown to game versions that have it: Double or Die,
+  the You Only Live Once campaign, the G2 Glasses, the Missile Pen and its upgrades, the new weapons and outfits,
+  and ranks up to 20. Outfits and weapons that IOI gave away through Twitch drops, friend invites or an
+  IOI Account are in your inventory from the start.
+- **Firmware 14.00 to 14.42.** The server file of 0.4.x doesn't start there.
+
 ## How it works
 
 ```
@@ -30,12 +41,15 @@ itself. The game content it serves is built in. Nothing on disk is changed.
 ## Requirements
 
 - A jailbroken PS5 that loads payloads (tested with Payload Manager 0.6.1 on 13.60)
-- 007 First Light `PPSA11386`, version 01.018.000. The 01.000.000 disc version
+- 007 First Light `PPSA11386`, version 01.018.000. A dump of a newer version, up to
+  01.026.000, should work too but nobody has tried it yet. The 01.000.000 disc version
   stays offline, the game only goes online from the update on.
+- The game's official 01.026.000 package needs firmware 14.40. Below that it has to be a dump that runs on
+  your firmware.
 
 ## Install
 
-Grab `007-First-Light-PS5-PPSA99494.zip` and `bond-server-0.4.1.elf` from the
+Grab `007-First-Light-PS5-PPSA99494.zip` and `bond-server-0.5.0.elf` from the
 [latest release](https://github.com/theghostonline1/007-First-Light-PS5/releases/latest).
 
 1. **Install the app.** Unzip `007-First-Light-PS5-PPSA99494.zip` into `/data/homebrew` and
@@ -49,7 +63,7 @@ Grab `007-First-Light-PS5-PPSA99494.zip` and `bond-server-0.4.1.elf` from the
 
 The app is a Media app, so it opens over the game without closing it. It shows what the server sees, and Report sends me the logs when something's wrong.
 
-No Payload Manager? Load `bond-server-0.4.1.elf` with any loader (elfldr on port 9021 works)
+No Payload Manager? Load `bond-server-0.5.0.elf` with any loader (elfldr on port 9021 works)
 before you start the game.
 
 ## Coming from the computer backend
@@ -83,18 +97,25 @@ that file when you update.
 
 ## Other firmware and game versions
 
-Each 007 First Light build needs its own patch table, so a version other than
-01.018.000 won't patch yet. To get yours added, send me two files from your
-dump of it: the decrypted `eboot.bin` and `sce_sys/param.json`. Send them to me in a DM on Discord, not in a public channel or an issue.
+Each 007 First Light build needs its own patch table. 01.018.000's is built in. For any other version the server
+reads the `eboot.bin` of the dump, works the table out (about a second) and keeps it in
+`/data/bond-server/builds.json`. The app's Server tab then shows the version as "set up by the server".
 
-Only tested on firmware 13.60 so far. On other firmware, pick the Tester role and your firmware in Channels & Roles on [Discord](https://discord.gg/PU9Er858Qp), then post in #007-first-light-testing with your
+It only patches when it finds every place it needs. If it can't, it leaves the game alone and says why:
+
+- "encrypted (an installed package, not a dump)": the game is installed from a package, so its `eboot.bin` can't
+  be read. It needs a dump, a folder or image with a decrypted `eboot.bin`.
+- Anything else: send a report from the app, or send me the decrypted `eboot.bin` and `sce_sys/param.json` in a DM on
+  Discord, not in a public channel or an issue.
+
+The game has only been tested on firmware 13.60 so far. On other firmware, pick the Tester role and your firmware in Channels & Roles on [Discord](https://discord.gg/PU9Er858Qp), then post in #007-first-light-testing with your
 firmware, game version, what happened and `/data/bond-server/server.log`.
 
 ## Building
 
 ```sh
 make -C server                         # the payload
-make -C server test                    # the backend end to end, on your computer
+make -C server test                    # the server's tests, on your computer
 scripts/package-console.sh <version>   # a release: the payload and the source zip, in dist/
 ```
 
@@ -119,11 +140,14 @@ Every release gets posted on Discord, and it's the quickest place to get help: [
 
 ## Credits
 
+This project includes code and game data from [Octopussy](https://github.com/thepeacockproject/Octopussy) by The
+Peacock Project, AGPL-3.0. What game versions 1.4.0 and 1.4.1 added comes from
+[xXLinNix's version of it](https://github.com/xXLinNix/Octopussy-v1.3.x), AGPL-3.0, and so do the newer menu, the
+mission times and the gadget slots. akoi89 found the fix for games installed on the M.2 drive.
+
 The TacSim progression rules (tiers, scoring, rewards, challenges, the Intel shop
-and leaderboards) and the game content come from an existing PC community
-server, and the backend includes code ported from
-[Octopussy](https://github.com/thepeacockproject/Octopussy) (AGPL-3.0). This
-project isn't affiliated with either.
+and leaderboards) and the rest of the game content come from an existing PC community
+server. This project isn't affiliated with any of them, so please bring problems with it here.
 
 Everything that gets it working on PS5 was built here: the payload (patching
 the game, the PSN checks), the backend that runs on the console, and the

@@ -41,13 +41,14 @@ function patcherSince(status) {
   return timeline.slice(from).map(t => t.text).reverse();
 }
 
-/** The game's version against the builds this server knows. */
-export function versionCheck(info) {
+/** The game's version against the builds this server knows, or has worked out itself ("<version>, found ..." in its status). */
+export function versionCheck(info, status) {
   const v = info?.contentVersion || '';
   if (!v) return {known: false, supported: null, text: 'Version not read yet'};
   if (GAME.builds.includes(v)) return {known: true, supported: true, text: v};
   const note = GAME.buildNote?.[v];
   if (note && /carries/.test(note)) return {known: true, supported: true, text: `${v}, ${note}`};
+  if (!note && String(status?.state?.gameBuild || '').startsWith(`${v}, found`)) return {known: true, supported: true, text: `${v}, set up by the server`};
   return {known: true, supported: false, text: note ? `${v}: ${note}` : `${v} isn't supported yet`};
 }
 

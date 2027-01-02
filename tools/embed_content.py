@@ -4,7 +4,7 @@ so the console needs nothing but bond-server.elf. usage: embed_content.py <data 
 import json, os, sys
 
 FILES = ['menucontent.json', 'getforplay.json', 'challenges.json', 'challenge_links.json', 'challenge_mosaic.json',
-         'unlockables.json', 'inventory.json', 'leaderboards.json', 'friend_leaderboards.json', 'profiles.json']
+         'unlockables.json', 'inventory.json', 'leaderboards.json', 'friend_leaderboards.json', 'profiles.json', 'versions.json']
 src, out = sys.argv[1], sys.argv[2]
 blob = {f: json.load(open(os.path.join(src, f), encoding='utf-8')) for f in FILES}
 blob['privacypolicy_pc_en.json'] = open(os.path.join(src, 'privacypolicy_pc_en.json'), encoding='utf-8').read()

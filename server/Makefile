@@ -18,11 +18,11 @@ export LLVM_CONFIG
 ELF  := bond-server.elf
 HOST := build/bond-server-host
 
-SRCS := src/main.c src/config.c src/log.c src/util.c src/http.c src/proxy.c src/local.c src/app.c src/patcher.c src/diag.c
+SRCS := src/main.c src/config.c src/log.c src/util.c src/http.c src/proxy.c src/local.c src/app.c src/patcher.c src/builds.c src/findbuild.c src/diag.c
 # The local backend's game content, built into the payload.
 CONTENT ?= content
 SRCS += build/content_blob.c
-DEPS := $(SRCS) src/hs.h src/diag.h src/x86stub.h
+DEPS := $(SRCS) src/hs.h src/diag.h src/builds.h src/x86stub.h
 
 CFLAGS ?= -O2 -g
 # Build paths stay out of the binaries (debug info would otherwise carry the builder's home dir).
@@ -50,7 +50,14 @@ host: $(HOST)
 $(HOST): $(DEPS)
 	$(CC) $(CFLAGS) $(HOST_CFLAGS) -o $@ $(SRCS) $(HOST_LDFLAGS) -ljansson -lpthread
 
-test: $(HOST)
+build/builds_test: test/builds_test.c src/builds.c src/findbuild.c src/builds.h src/hs.h src/diag.h
+	@mkdir -p build
+	$(CC) $(CFLAGS) $(HOST_CFLAGS) -o $@ test/builds_test.c src/builds.c src/findbuild.c $(HOST_LDFLAGS) -ljansson
+
+# BOND_EBOOTS: eboots of your own dumps to check as well, VERSION=PATH separated by spaces.
+test: $(HOST) build/builds_test
+	python3 -I ../tests/builds_test.py
+	python3 -I test/diag_test.py $(HOST)
 	python3 -I ../tests/ps5_e2e.py --local
 
 clean:

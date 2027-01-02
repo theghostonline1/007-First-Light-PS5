@@ -19,7 +19,7 @@
 
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
 static char g_store_path[600];
-static json_t *c_menu, *c_gfp, *c_chal, *c_links, *c_mosaic, *c_unl, *c_inv, *c_lb, *c_flb, *c_profiles;
+static json_t *c_menu, *c_gfp, *c_chal, *c_links, *c_mosaic, *c_unl, *c_inv, *c_lb, *c_flb, *c_profiles, *c_versions;
 static json_t *c_chal_idx;  // State.Id -> index in c_chal
 static char *c_privacy;
 static size_t c_privacy_len;
@@ -206,7 +206,7 @@ static bool escalation_context(const char *mid, const char **group, json_t **chi
   }
   return false;
 }
-// Content newer than the game build asking for it. The content is game 1.3.0's; PS5 01.018.000
+// Content newer than the game build asking for it. The content is game 1.4.0's; PS5 01.018.000
 // reports game 1.1.1 (productVersion "1, 1, 1, 0") and has neither the text nor the art of what
 // 1.3.0 added, so those tiles showed ['ROSE_TIGERBEETLE_NIGHT_NAME'], no images (the game asks the
 // blob store for them, which has none) and broken spawns. They are left out for clients older than
@@ -215,6 +215,7 @@ static bool escalation_context(const char *mid, const char **group, json_t **chi
 static const struct { const char *tag; int since; } LATER_CONTENT[] = {
     {"magnolia_jewelbeetle", GAMEVER(1, 3, 0)},  // operation Safe House (Vietnam) and its 9 challenges
     {"rose_tigerbeetle", GAMEVER(1, 3, 0)},      // the 4 Slovakia race activities and their 6 challenges
+    {"arenas", GAMEVER(1, 4, 0)},                // Double or Die and its 22 challenges
 };
 static int parse_gamever(const char *s) {  // "1, 1, 1, 0" or "1.1.1" -> GAMEVER(1, 1, 1); -1 if not a version
   int a = 0, b = 0, c = 0;
@@ -235,19 +236,45 @@ static bool tags_later(json_t *tags, int ver) {
   }
   return false;
 }
+// versions.json: {"since": {"1.4.0": [unlockable ids]}, "changed": {"1.4.0": {mission, challenge or unlockable id: what is
+// different from that version on}}}.
+static bool unlockable_later(const char *id, int ver) {
+  const char *v;
+  json_t *ids, *x;
+  size_t i;
+  json_object_foreach(json_object_get(c_versions, "since"), v, ids) {
+    if (ver >= parse_gamever(v)) continue;
+    json_array_foreach(ids, i, x) if (!strcmp(json_string_value(x) ?: "", id)) return true;
+  }
+  return false;
+}
+static void as_of(json_t *o, const char *id, int ver) {  // o is a copy of the content's object
+  const char *v;
+  json_t *by_id;
+  json_object_foreach(json_object_get(c_versions, "changed"), v, by_id) {
+    json_t *d = ver >= parse_gamever(v) ? json_object_get(by_id, id) : NULL;
+    if (!d) continue;
+    d = json_deep_copy(d);  // or o would share its arrays with the content
+    json_object_update_recursive(o, d);
+    json_decref(d);
+  }
+}
 static bool mission_later(json_t *m, int ver) { return tags_later(jpath(m, "Gameplay", "Tags"), ver); }
 static bool challenge_later(json_t *c, int ver) { return tags_later(jpath(c, "KntDefinition", "Tags"), ver); }
 
-static int level_for_xp(long long xp) {
-  static const int DEF[] = {3950, 7900, 11850, 15800, 19750, 23700, 27650, 31600, 35550, 39500, 43450, 47400, 51350, 55300, 100000};
-  json_t *t = jpath(c_menu, "PlayerLevels", "XpThresholds");
+// The ranks a client knows: 20 since game 1.4.0, 16 before. The first 15 cost the same in both.
+static json_t *xp_thresholds(int ver) {
+  json_t *t = json_deep_copy(jpath(c_menu, "PlayerLevels", "XpThresholds"));
+  if (ver < GAMEVER(1, 4, 0))
+    while (json_array_size(t) > 15) json_array_remove(t, json_array_size(t) - 2);
+  return t;
+}
+static int level_for_xp(long long xp, int ver) {
+  json_t *t = xp_thresholds(ver), *v;
   int level = 1;
-  size_t n = json_array_size(t) ? json_array_size(t) : sizeof(DEF) / sizeof(DEF[0]);
-  for (size_t i = 0; i < n; i++) {
-    long long th = json_array_size(t) ? jll(json_array_get(t, i)) : DEF[i];
-    if (xp >= th) level++;
-    else break;
-  }
+  size_t i;
+  json_array_foreach(t, i, v) if (xp >= jll(v)) level++;
+  json_decref(t);
   return level;
 }
 static json_t *unlockable_by_id(const char *id) {
@@ -283,6 +310,7 @@ int local_init(void) {
   c_lb = load_content(dir, "leaderboards.json");
   c_flb = load_content(dir, "friend_leaderboards.json");
   c_profiles = load_content(dir, "profiles.json");
+  c_versions = load_content(dir, "versions.json");
   json_t *links = load_content(dir, "challenge_links.json");
   if (!c_menu || !c_gfp || !json_is_array(c_chal) || !json_is_array(c_unl)) {
     LOGE("game content missing or unreadable in %s", dir);
@@ -385,8 +413,8 @@ static void ensure_user(const char *external, const char *id, const char *gamert
 
 typedef struct { long long xp; int level; long long intel; } snap_t;
 static snap_t snapshot(json_t *u) {
-  snap_t s = {uget(u, "xp"), (int)uget(u, "level"), uget(u, "intel")};
-  if (!s.level) s.level = level_for_xp(s.xp);
+  snap_t s = {uget(u, "xp"), 0, uget(u, "intel")};
+  s.level = level_for_xp(s.xp, client_gamever(u));
   return s;
 }
 static json_t *snap_json(snap_t s) { return json_pack("{s:I, s:i, s:I}", "Xp", (json_int_t)s.xp, "Level", s.level, "Intel", (json_int_t)s.intel); }
@@ -514,7 +542,7 @@ static void apply_rewards(const char *uid, json_t *u, long long xp, long long in
   upd->xp = old->xp + xp;
   upd->intel = old->intel + intel;
   if (upd->intel < 0) upd->intel = 0;
-  upd->level = level_for_xp(upd->xp);
+  upd->level = level_for_xp(upd->xp, client_gamever(u));
   u_set(u, "xp", upd->xp);
   u_set(u, "level", upd->level);
   u_set(u, "intel", upd->intel);
@@ -780,6 +808,7 @@ static void res_text(http_res_t *res, int status, const char *text) {
   res->body = strdup(text);
   res->body_len = strlen(text);
 }
+// Nothing may follow the JSON, not even a newline: the game's own buffer for it overflows.
 static void res_raw_json(http_res_t *res, const char *s) {
   free(res->body);
   res->status = 200;
@@ -935,7 +964,7 @@ static void h_config(ctx_t *x, const char *name, const char *version) {
 
 static void h_init(ctx_t *x) {
   if (!x->u) {
-    res_text(x->res, 401, "unauthorized\n");
+    res_text(x->res, 401, "unauthorized");
     return;
   }
   char base[300], blobsig[256], exp_s[32], now[48], bloburl[340], token[256];
@@ -960,7 +989,7 @@ static void h_init(ctx_t *x) {
 static void h_onlineconfig(ctx_t *x) {
   res_raw_json(x->res, "{\"Online\":{\"BlobSignatureRenewalMinutes\":5,\"BlobSignatureRenewalCooldownSeconds\":30,"
                        "\"GPSTokenRenewalMinutes\":5,\"GPSTokenRenewalCooldownSeconds\":30,\"DefaultHttpTimeout\":30,"
-                       "\"WebSocketsRoute\":\"authentication/ws\",\"DefaultWebSocketTimeout\":30,\"WebSocketsEnabled\":false}}\n");
+                       "\"WebSocketsRoute\":\"authentication/ws\",\"DefaultWebSocketTimeout\":30,\"WebSocketsEnabled\":false}}");
 }
 
 static void h_privacy(ctx_t *x) {
@@ -984,12 +1013,16 @@ static void h_resources(ctx_t *x, const char *path) {
 
 // ---------------------------------------------------------------- services
 
-static void s_menu(ctx_t *x) {
+static json_t *menu_for(ctx_t *x) {
   json_t *m = json_deep_copy(c_menu), *missions = json_object_get(m, "Missions"), *later = json_object();
   int ver = client_gamever(x->u);
+  json_object_set_new(m, "PlayerLevels", json_pack("{s:o}", "XpThresholds", xp_thresholds(ver)));
   for (size_t i = json_array_size(missions); i-- > 0;) {
     json_t *ms = json_array_get(missions, i);
-    if (!mission_later(ms, ver)) continue;
+    if (!mission_later(ms, ver)) {
+      as_of(ms, jstr(ms, "id"), ver);
+      continue;
+    }
     json_object_set_new(later, jstr(ms, "id"), json_true());
     json_array_remove(missions, i);
   }
@@ -997,6 +1030,10 @@ static void s_menu(ctx_t *x) {
   if (json_object_size(later)) {
     size_t i;
     json_t *list;
+    if (ver < GAMEVER(1, 4, 0))
+      for (size_t j = json_array_size(json_object_get(m, "MissionLists")); j-- > 0;)
+        if (!strcmp(jstr(json_array_get(json_object_get(m, "MissionLists"), j), "Name"), "KNT_Arenas"))
+          json_array_remove(json_object_get(m, "MissionLists"), j);
     json_array_foreach(json_object_get(m, "MissionLists"), i, list) {
       json_t *ids = json_object_get(list, "Missions");
       for (size_t j = json_array_size(ids); j-- > 0;)
@@ -1007,26 +1044,90 @@ static void s_menu(ctx_t *x) {
   }
   json_decref(later);
   json_object_set_new(m, "MissionProgressions", progs);
+  return m;
+}
+static void s_menu(ctx_t *x) { http_res_json(x->res, 200, menu_for(x)); }
+// Game 1.4 reads each mission one level down, next to what it takes to play it.
+static void s_menu_v2(ctx_t *x) {
+  json_t *m = menu_for(x), *out = json_array(), *ms;
+  size_t i;
+  json_array_foreach(json_object_get(m, "Missions"), i, ms) {
+    json_t *ents = json_deep_copy(jpath(ms, "Gameplay", "Entitlements"));
+    json_array_append_new(out, json_pack("{s:O, s:[], s:[], s:o}", "Mission", ms, "EnginePackageNames", "IoiAccountEntitlements",
+                                         "PlatformEntitlements", json_is_array(ents) ? ents : json_array()));
+  }
+  json_object_set_new(m, "Missions", out);
   http_res_json(x->res, 200, m);
 }
 static void s_progression(ctx_t *x) {
   snap_t s = snapshot(x->u);
   http_res_json(x->res, 200, json_pack("{s:{s:I, s:i}}", "PlayerProgression", "Xp", (json_int_t)s.xp, "Level", s.level));
 }
+static bool owns(json_t *u, const char *id) {
+  size_t i;
+  json_t *it;
+  json_array_foreach(json_object_get(u, "inventory"), i, it) if (!strcmp(jstr(it, "Id"), id)) return true;
+  return false;
+}
+// How many of a gadget a player carries: one for each of its slots they own.
+static long long owned_slots(json_t *u, const char *gadget) {
+  long long n = 0;
+  size_t i, k;
+  json_t *o, *g;
+  json_array_foreach(c_unl, i, o) {
+    if (strcmp(jstr(o, "Type"), "gadget_slot")) continue;
+    json_array_foreach(json_object_get(o, "Unlocks"), k, g)
+      if (!strcmp(json_string_value(g) ?: "", gadget) && owns(u, jstr(json_object_get(o, "UnlockableState"), "Id"))) n++;
+  }
+  return n;
+}
+// The second and third slot of each gadget aren't sold: they come with the rank, once the story is far enough.
+// Not for clients older than 1.3.0, which nobody has seen with them.
+static void grant_slots(json_t *u) {
+  if (client_gamever(u) < GAMEVER(1, 3, 0)) return;
+  bool granted = false;
+  const char *reached = jstr(json_object_get(u, "custom"), "CustomProfileCheckpoints");
+  int level = snapshot(u).level;
+  size_t i;
+  json_t *o;
+  json_array_foreach(c_unl, i, o) {
+    const char *id = jstr(json_object_get(o, "UnlockableState"), "Id"), *at = jstr(o, "RequiredCheckpoint");
+    if (strcmp(jstr(o, "Type"), "gadget_slot") || json_is_true(json_object_get(o, "IntelShop")) || strstr(jstr(o, "Title"), "_DEFAULT_") ||
+        level < jll(json_object_get(o, "RequiredLevel")) || (*at && !strstr(reached, at)) || owns(u, id))
+      continue;
+    grant_unlockable(u, id, "gadget_slot", 0);
+    set_unlockable_state(u, id, 1);
+    LOGI("rank %d: %s", level, jstr(o, "Title"));
+    granted = true;
+  }
+  if (granted) store_save();
+}
 static void s_inventory(ctx_t *x) {
+  grant_slots(x->u);
   json_t *items = json_array();
   size_t i;
   json_t *it;
-  json_array_foreach(json_object_get(x->u, "inventory"), i, it)
-      json_array_append_new(items, json_pack("{s:s, s:I, s:s, s:b}", "Id", jstr(it, "Id"), "Amount", (json_int_t)jll(json_object_get(it, "Amount")),
-                                             "Type", jstr(it, "Type"), "IsNew", json_is_true(json_object_get(it, "IsNew"))));
+  int ver = client_gamever(x->u);
+  json_array_foreach(json_object_get(x->u, "inventory"), i, it) {
+    if (unlockable_later(jstr(it, "Id"), ver)) continue;
+    long long amount = jll(json_object_get(it, "Amount")), slots = owned_slots(x->u, jstr(it, "Id"));
+    json_array_append_new(items, json_pack("{s:s, s:I, s:s, s:b}", "Id", jstr(it, "Id"), "Amount", (json_int_t)(slots > amount ? slots : amount),
+                                           "Type", jstr(it, "Type"), "IsNew", json_is_true(json_object_get(it, "IsNew"))));
+  }
   http_res_json(x->res, 200, json_pack("{s:o, s:{s:{s:I}}}", "UnlockableItems", items, "Wallet", "Currency", "Intel", (json_int_t)uget(x->u, "intel")));
 }
 static void s_unlockables(ctx_t *x) {
+  grant_slots(x->u);
   json_t *list = json_deep_copy(c_unl), *states = json_object_get(x->u, "unlockables");
   snap_t s = snapshot(x->u);
+  int ver = client_gamever(x->u);
   size_t i;
   json_t *o;
+  for (i = json_array_size(list); i-- > 0;) {
+    const char *id = jstr(json_object_get(json_array_get(list, i), "UnlockableState"), "Id");
+    if (unlockable_later(id, ver)) json_array_remove(list, i);
+    else as_of(json_array_get(list, i), id, ver);
+  }
   json_array_foreach(list, i, o) {
     json_t *st = json_object_get(o, "UnlockableState"), *mine = json_object_get(states, jstr(st, "Id"));
     if (mine) json_object_set(st, "State", mine);
@@ -1042,7 +1143,7 @@ static void s_acquire(ctx_t *x) {
   if (!*id) id = jstr(x->body, "Id");
   if (x->body_ok && *id) {
     if (!grant_unlockable(x->u, id, unlockable_type(id), (long long)jd(jci(x->body, "priceAmount")))) {
-      res_text(x->res, 400, "{\"error\": \"Insufficient Intel\"}\n");
+      res_text(x->res, 400, "{\"error\": \"Insufficient Intel\"}");
       return;
     }
     set_unlockable_state(x->u, id, 1);
@@ -1065,6 +1166,7 @@ static void s_challenges(ctx_t *x) {
   chal_sync(c, n);
   const char *q = jstr(x->body, "query");
   int ver = client_gamever(x->u);
+  for (size_t i = 0; i < n; i++) as_of(c[i].o, c[i].id, ver);
   json_t *out = arr;
   if (*q && !str_ieq(q, "all")) {
     out = json_null();  // Go's nil slice when nothing matches
@@ -1122,7 +1224,9 @@ static void s_mosaic(ctx_t *x) {
           json_array_foreach(mtags, l, mt) if (!strcmp(t, json_string_value(mt) ?: "")) hit = true;
           if (hit) break;
         }
-        if (hit) json_array_append(list, c[i].o);
+        if (!hit) continue;
+        as_of(c[i].o, c[i].id, ver);
+        json_array_append(list, c[i].o);
       }
     }
     free(c);
@@ -1227,7 +1331,12 @@ static void s_getforplay(ctx_t *x) {
   uuid_v4(sid);
   json_object_set_new(dyn, "NewSessionId", json_string(sid));
   json_t *m = mission_by_id(mid);
-  if (m) json_object_set_new(json_object_get(resp, "Static"), "Mission", mission_static(m));
+  if (m) {
+    json_t *now = json_deep_copy(m);
+    as_of(now, mid, client_gamever(x->u));
+    json_object_set_new(json_object_get(resp, "Static"), "Mission", mission_static(now));
+    json_decref(now);
+  }
   // ClearNewlyCompletedChallenges + SetActiveSession
   const char *k;
   json_t *v;
@@ -1344,10 +1453,10 @@ static void s_stopsession(ctx_t *x) {
   if (*mid && score > prev_score) add_score(u, mid, score, cur);
   store_save();
   json_t *rewards = json_pack("{s:I, s:I, s:[]}", "Xp", (json_int_t)xp, "Intel", (json_int_t)intel, "Unlockables");
-  json_t *result = json_pack("{s:s, s:s, s:o, s:i, s:o, s:O, s:o, s:{s:o, s:o}, s:b, s:o, s:i, s:I, s:I, s:o, s:o}", "SessionId", sid,
+  json_t *result = json_pack("{s:s, s:s, s:o, s:i, s:o, s:O, s:o, s:{s:o, s:o}, s:b, s:o, s:o, s:i, s:I, s:I, s:o, s:o}", "SessionId", sid,
                              "MissionId", mid, "MissionType", mtype, "MissionTier", mission_tier, "MissionProgressions", mps, "Rewards", rewards,
                              "TotalRewards", json_deep_copy(rewards), "SessionProgression", "Old", snap_json(old), "New", snap_json(upd),
-                             "AnyChallengesCompleted", 0, "CompletionTime", jnum(game_time), "StopReason", completed ? 0 : 1, "Score",
+                             "AnyChallengesCompleted", 0, "CompletionTime", jnum(game_time), "GameTime", jnum(game_time), "StopReason", completed ? 0 : 1, "Score",
                              (json_int_t)score, "PreviousScore", (json_int_t)prev_score, "ScoreDetails", curd, "ScoreDetailsDiff", diff);
   json_decref(rewards);
   LOGI("StopSession mission=%s score=%lld (+%lld XP, +%lld Intel) level %d->%d", mid, score, xp, intel, old.level, upd.level);
@@ -1552,6 +1661,7 @@ static const route_t SERVICES[] = {
     {"KntProfileService/GetEntitlements", s_get_entitlements},
     {"KntProfileService/SignupIoiAccount", s_signup},
     {"KntAggregateService/GetMenuContent", s_menu},
+    {"KntAggregateService/GetMenuContentV2", s_menu_v2},
     {"KntProfileService/GetPlayerProgression", s_progression},
     {"KntProgressionService/GetChallenges", s_challenges},
     {"KntProgressionService/GetChallengeMosaic", s_mosaic},
@@ -1588,24 +1698,24 @@ void local_handle(http_req_t *req, http_res_t *res) {
     char name[96] = "", ver[64] = "";
     sscanf(p + 8, "%95[^/]/%63s", name, ver);
     if (*name && *ver && !strchr(ver, '/')) h_config(&x, name, ver);
-    else res_text(res, 404, "404 page not found\n");
+    else res_text(res, 404, "404 page not found");
   } else if (get && !strcmp(p, "/files/onlineconfig.json")) h_onlineconfig(&x);
   else if (get && str_iprefix(p, "/files/privacypolicy/knt/") && p[25]) h_privacy(&x);
   else if (get && (str_iprefix(p, "/resources-1-0/") || str_iprefix(p, "/resources-1-1/"))) h_resources(&x, p + 15);
   else if (post && !strcmp(p, "/ingest")) http_res_empty(res, 204);
   else if (!strcmp(p, "/ping")) http_res_empty(res, 200);
-  else if (get && !strcmp(p, "/health")) res_raw_json(res, "{\"status\":\"ok\"}\n");
-  else if (get && !strcmp(p, "/authentication/api/configuration/Init")) h_init(&x);
+  else if (get && !strcmp(p, "/health")) res_raw_json(res, "{\"status\":\"ok\"}");
+  else if ((get || post) && !strcmp(p, "/authentication/api/configuration/Init")) h_init(&x);
   else if (str_iprefix(p, "/services/")) {
     const route_t *r = NULL;
     for (size_t i = 0; i < sizeof(SERVICES) / sizeof(SERVICES[0]); i++)
       if (!strcmp(p + 10, SERVICES[i].name)) r = &SERVICES[i];
-    if (!r) res_text(res, 404, "404 page not found\n");
-    else if (!post) res_text(res, 405, "Method Not Allowed\n");
-    else if (!x.u) res_text(res, 401, "unauthorized\n");
-    else if (!r->fn) res_raw_json(res, "0\n");
+    if (!r) res_text(res, 404, "404 page not found");
+    else if (!post) res_text(res, 405, "Method Not Allowed");
+    else if (!x.u) res_text(res, 401, "unauthorized");
+    else if (!r->fn) res_raw_json(res, "0");
     else r->fn(&x);
-  } else res_text(res, 404, "404 page not found\n");
+  } else res_text(res, 404, "404 page not found");
 
   json_decref(x.body);
   pthread_mutex_unlock(&g_mu);

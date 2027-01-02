@@ -51,6 +51,12 @@
       ]
     },
     {
+      "Name": "KNT_Arenas",
+      "Missions": [
+        "97a9b5bb-d372-41a4-b854-bd6e0c4f7aa9"
+      ]
+    },
+    {
       "Name": "KNT_Operations",
       "Missions": [
         "11ba6d05-0a5c-42a8-a53b-766e845d2404",
@@ -2666,6 +2672,40 @@
         "Objectives": []
       },
       "Group": null
+    },
+    {
+      "id": "97a9b5bb-d372-41a4-b854-bd6e0c4f7aa9",
+      "Gameplay": {
+        "Checkpoint": "TSIM_Arenas_HUB",
+        "Tags": [
+          "arenas",
+          "online_global"
+        ],
+        "Type": 4,
+        "Rewards": {
+          "Xp": 0,
+          "Intel": 0,
+          "Unlockables": []
+        },
+        "RequirementTags": "",
+        "RequiredCheckpoint": "",
+        "Entitlements": []
+      },
+      "Ui": {
+        "Title": "UI_MENU_ONLINE_ARENAS",
+        "Image": "images/Store/PatchNews/03/PatchNews_DoubleOrDie.png",
+        "HighResImage": "images/Store/PatchNews/03/PatchNews_DoubleOrDie.png",
+        "Description": "TSIM_Arenas_MissionSelect_ArenaDescription",
+        "Location": "TSIM_Arenas_MissionSelect_Locations",
+        "Goal": "",
+        "Objectives": [],
+        "Requirements": [],
+        "ShortDescription": ""
+      },
+      "Ugc": {
+        "Objectives": []
+      },
+      "Group": null
     }
   ],
   "MissionProgressions": [],
@@ -2685,6 +2725,10 @@
       47400,
       51350,
       55300,
+      59250,
+      63200,
+      67150,
+      71100,
       100000
     ]
   }

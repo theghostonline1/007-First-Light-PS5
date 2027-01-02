@@ -3,8 +3,9 @@
 //   "https://auth.hitman.io" -> "http://<domain>"     fallback global auth host (sub_bf4cc0 on 1.000)
 //   "kconf.ioi-cloud.com"    -> "<domain>"            default of online_VersionConfigDomain
 //   online_VersionConfigDomain (char[256], bss)       set to "<domain>" once static init filled it
-// plus the PSN stubs below. Addresses differ per game build, so each supported build has a table
-// (g_builds). A build is only used when every string site holds exactly the expected bytes.
+// plus the PSN stubs below. Addresses differ per game build: builds.c has the ones checked by hand, and a dump of any
+// other build has them worked out from its eboot.bin (findbuild.c). Nothing is written unless every string site holds
+// exactly the expected bytes.
 #include "hs.h"
 #include "diag.h"
 
@@ -32,6 +33,7 @@ void patcher_status(char *out, size_t n) {
 #include <ps5/kernel.h>
 #include <ps5/mdbg.h>
 
+#include "builds.h"
 #include "x86stub.h"
 
 // The title id starts at byte 16 (seen on FW 13.60: the SDK ps sample's struct, with a 64-bit
@@ -46,44 +48,12 @@ typedef struct {
 
 int sceKernelGetAppInfo(pid_t pid, app_info_t *info);
 
-// The NP imports the online flow goes through (ZOnlineManagerPS5). 007 has no
-// sceNpCheckNpReachability import, unlike HITMAN 3.
-enum {
-  H_ONLINE_ID, H_ACCOUNT_ID, H_COUNTRY, H_STATE, H_SIGNED_UP, H_STATE_CB,
-  H_AUTH_CREATE, H_AUTH_CODE, H_AUTH_POLL, H_AUTH_DELETE, NHOOKS
-};
 static const char *const HOOK_NAMES[NHOOKS] = {
     "sceNpGetOnlineId", "sceNpGetAccountIdA", "sceNpGetAccountCountryA", "sceNpGetState", "sceNpHasSignedUp",
     "sceNpRegisterStateCallbackA", "sceNpAuthCreateAsyncRequest", "sceNpAuthGetAuthorizationCodeV3",
     "sceNpAuthPollAsync", "sceNpAuthDeleteRequest",
 };
 
-// Eboot virtual addresses of one game build (text at VA 0, file offset - 0x4000). GOT slots come
-// from tools/ps5_dynlib.py on the decrypted eboot; the strings from tools/ripscan.py.
-typedef struct {
-  const char *version;
-  intptr_t    scheme;      // "https://{0}"
-  intptr_t    auth_host;   // "https://auth.hitman.io"
-  intptr_t    domain_def;  // "kconf.ioi-cloud.com"
-  intptr_t    domain_var;  // online_VersionConfigDomain char[256]
-  intptr_t    stub_area;   // padding after the end of text, up to the next 16 KiB page
-  intptr_t    hsm_state;   // ZOnlineManager HSM state (int), written by ZOnlineManager::SetHSMState
-  intptr_t    state_names; // const char *[40] UI_CONNECTION_STATUS_* names, indexed by state - 1
-  intptr_t    got[NHOOKS];
-} build_t;
-
-static const build_t g_builds[] = {
-    // 01.000.000 (disc), eboot sha256 3b8eca7a...6a00f7; text ends at 0x3b950bc, 12100 bytes of padding.
-    {"01.000.000", 0x40891a6, 0x4047761, 0x4060cfd, 0x7b90028, 0x3b950c0, 0x7b9c0f8, 0x4246de0,
-     {0x44faad0, 0x44faad8, 0x44fab08, 0x44faf48, 0x44faf78, 0x44faf30, 0x44faae8, 0x44faaf0, 0x44fab00, 0x44faaf8}},
-    // 01.018.000 (FSELF dump, tools/fself_to_elf.py), eboot sha256 c0c3ffb5...89fb69eb; text ends at 0x3e6ec1c,
-    // 5092 bytes of padding. SetHSMState has no name string here (build_table.py matches its code instead).
-    {"01.018.000", 0x4343298, 0x4300349, 0x4319f87, 0x832da68, 0x3e6ec20, 0x833b738, 0x44fff98,
-     {0x47e9860, 0x47e9868, 0x47e9898, 0x47e9cc8, 0x47e9cf8, 0x47e9cb0, 0x47e9878, 0x47e9880, 0x47e9890, 0x47e9888}},
-};
-#define NBUILDS (sizeof(g_builds) / sizeof(g_builds[0]))
-
-#define DOMAIN_DEFAULT "kconf.ioi-cloud.com"
 #define PAGE           0x4000
 #define POLL_US        20000
 #define GIVE_UP_US     (90 * 1000000)
@@ -380,14 +350,14 @@ static int code_write(pid_t pid, intptr_t addr, const void *buf, size_t n) {
 // The stubs go into the padding after the last function of the text segment. Only write there
 // when it still is padding (zero or int3 bytes) or already holds these exact stubs; anything
 // else means this is not the memory layout the addresses were taken from.
-static bool stub_area_free(pid_t pid, intptr_t addr, const uint8_t *code, size_t n) {
+static bool stub_area_free(pid_t pid, intptr_t addr, size_t room, const uint8_t *code, size_t n) {
   uint8_t cur[STUB_AREA_LEN];
-  if (mem_read(pid, addr, cur, STUB_AREA_LEN)) return true;  // execute-only: cannot check, the debug write decides
+  if (mem_read(pid, addr, cur, room)) return true;  // execute-only: cannot check, the debug write decides
   if (!memcmp(cur, code, n)) return true;
   // Written by an earlier bond-server (a handoff reload, maybe with another identity): it
   // starts with the first stub's "push rsi; mov rax, imm64".
   if (n >= 3 && !memcmp(cur, code, 3) && code[0] == 0x56 && code[1] == 0x48 && code[2] == 0xB8) return true;
-  for (size_t i = 0; i < STUB_AREA_LEN; i++)
+  for (size_t i = 0; i < room; i++)
     if (cur[i] != 0x00 && cur[i] != 0xCC) return false;
   return true;
 }
@@ -428,11 +398,12 @@ static int psn_hooks(pid_t pid, intptr_t base, const build_t *b) {
     stub[H_AUTH_POLL] = stub_out32(c, 0);    // auth poll finished, result 0
     stub[H_AUTH_DELETE] = stub_return(c, 0);
 
-    if (code.n >= STUB_AREA_LEN) {
-      LOGE("patcher: PSN stubs do not fit (%zu bytes)", code.n);
+    const size_t room = b->stub_len < STUB_AREA_LEN ? (size_t)b->stub_len : STUB_AREA_LEN;
+    if (code.n > room) {
+      LOGE("patcher: PSN stubs do not fit (%zu bytes, room for %zu)", code.n, room);
       return -1;
     }
-    if (!stub_area_free(pid, base + b->stub_area, code.b, code.n)) {
+    if (!stub_area_free(pid, base + b->stub_area, room, code.b, code.n)) {
       LOGE("patcher: the stub area at 0x%lx is not empty padding, PSN bypass not installed", (long)(base + b->stub_area));
       return -1;
     }
@@ -478,10 +449,10 @@ static void build_patches(const build_t *b, patch_t p[3]) {
 }
 
 // The name of an online state, read from the game's own UI_CONNECTION_STATUS_* table
-// (sub_bd3f30 indexes it with state - 1, for states 1..40).
+// (sub_bd3f30 indexes it with state - 1, for states 1..nstates).
 static void state_name(pid_t pid, intptr_t base, const build_t *b, int state, char *out, size_t n) {
   snprintf(out, n, "?");
-  if (state < 1 || state > 40) return;
+  if (!b->state_names || state < 1 || state > b->nstates) return;
   intptr_t p = 0;
   if (mem_read(pid, base + b->state_names + 8 * (state - 1), &p, sizeof(p)) || !p) return;
   char buf[64] = {0};
@@ -490,15 +461,20 @@ static void state_name(pid_t pid, intptr_t base, const build_t *b, int state, ch
   snprintf(out, n, "%s", strncmp(buf, pre, strlen(pre)) ? buf : buf + strlen(pre));
 }
 
+// The app shows this next to the game's version.
+static void say_build(const build_t *b) {
+  diag_set("gameBuild", "%s, %s", b->version, build_is_known(b) ? "known" : "found in its eboot.bin");
+}
+
 typedef enum { PATCH_OK, PATCH_RETRY, PATCH_WRONG_BUILD, PATCH_GONE } patch_rc_t;
 
 // Which known build the process is: the first table whose three string sites all hold either the
 // original or the patched bytes. -1 unreadable yet, -2 no known build.
 static int detect_build(pid_t pid, intptr_t base) {
   bool unreadable = false;
-  for (size_t i = 0; i < NBUILDS; i++) {
+  for (size_t i = 0; i < build_nknown; i++) {
     patch_t p[3];
-    build_patches(&g_builds[i], p);
+    build_patches(&build_known[i], p);
     int ok = 0, states[3];
     for (int k = 0; k < 3; k++) {
       int st = check(pid, base, &p[k]);
@@ -508,7 +484,7 @@ static int detect_build(pid_t pid, intptr_t base) {
     }
     if (states[0] != -1 && states[1] != -1 && states[2] != -1) {
       static const char *const WORD[] = {"other bytes", "unreadable", "original", "patched"};
-      diag_site(g_builds[i].version, "%s %s, %s %s, %s %s", p[0].what, WORD[states[0] + 2], p[1].what,
+      diag_site(build_known[i].version, "%s %s, %s %s, %s %s", p[0].what, WORD[states[0] + 2], p[1].what,
                 WORD[states[1] + 2], p[2].what, WORD[states[2] + 2]);
     }
     if (ok == 3) return (int)i;
@@ -524,7 +500,7 @@ static patch_rc_t patch_process(pid_t pid, intptr_t *base_out, const build_t **b
   intptr_t       base = 0;
   const build_t *b = NULL;
   patch_t        patches[3];
-  bool           rodata_done = false;
+  bool           rodata_done = false, learned = false;
   for (long waited = 0; waited < GIVE_UP_US; waited += POLL_US, usleep(POLL_US)) {
     if (waited % 1000000 == 0 && waited && !still_running(pid)) {
       LOGW("patcher: pid %d exited before it was patched", pid);
@@ -537,16 +513,25 @@ static patch_rc_t patch_process(pid_t pid, intptr_t *base_out, const build_t **b
       LOGI("patcher: eboot base 0x%lx", (long)base);
     }
     if (!b) {
-      int idx = detect_build(pid, base);
-      if (idx == -1) continue;
-      if (idx == -2) {
-        LOGE("patcher: none of the %zu known 007 First Light builds matches this eboot, nothing was patched",
-             NBUILDS);
-        notify("007 local server: unknown game version, not patched");
-        set_status("pid %d: unknown game build, not patched", pid);
+      // The eboot.bin itself says which build it is. Only an installed package's can't be read: that one is
+      // recognised by the strings in memory.
+      char why[160] = "";
+      int  idx = -2;
+      b = learned ? NULL : learn_build(why, sizeof(why));
+      learned = true;
+      if (!b) idx = detect_build(pid, base);
+      if (!b && idx == -1) continue;
+      if (!b) b = idx >= 0 ? &build_known[idx] : learn_build(why, sizeof(why));
+      if (!b) {
+        char ver[16];
+        diag_game_version(g_cfg.title_id, ver, sizeof(ver));
+        LOGE("patcher: game version %s isn't one of the %zu known ones and its addresses weren't found (%s), nothing was patched",
+             ver, build_nknown, why);
+        notify("007 local server: game version %s not supported, not patched", ver);
+        set_status("pid %d: not a supported build (game version %s: %s), not patched", pid, ver, why);
         return PATCH_WRONG_BUILD;
       }
-      b = &g_builds[idx];
+      say_build(b);
       build_patches(b, patches);
       LOGI("patcher: game build %s", b->version);
     }
@@ -626,11 +611,20 @@ static void *patcher_main(void *arg) {
   intptr_t       base = 0;
   const build_t *build = NULL;
   int            attempts = 0, ticks = 0, last_state = -1000;
-  bool           final = false;
+  bool           final = false, ahead = false;
+  builds_load();
   for (;;) {
     pid_t pid = find_game();
     if (pid <= 0) {
       if (handled > 0) diag_game(0, NULL);
+      // Before the game starts: a dump of a version this server doesn't know is worked out now, not while it boots.
+      if (!ahead || handled > 0) {
+        char why[160];
+        ahead = true;
+        const build_t *b = learn_build(why, sizeof(why));
+        if (b) say_build(b);
+        else LOGD("patcher: looking ahead: %s", why);
+      }
       handled = -1;
       base = 0;
       usleep(500 * 1000);
@@ -681,7 +675,7 @@ static void *patcher_main(void *arg) {
       if (++ticks % 50 == 0) verify_patch(pid, base, build);  // every ~5 s
       // Follow the game's connection state so the log shows how far the online flow gets.
       int32_t state;
-      if (mem_read(pid, base + build->hsm_state, &state, sizeof(state)) == 0 && state != last_state) {
+      if (build->hsm_state && mem_read(pid, base + build->hsm_state, &state, sizeof(state)) == 0 && state != last_state) {
         char name[64];
         state_name(pid, base, build, state, name, sizeof(name));
         LOGI("patcher: game online state %d (%s)", state, name);

@@ -7,10 +7,9 @@ export const GAME = {
   word: '007',
   repo: '007-First-Light-PS5',
   // Whose work is in the server: first in Settings, about (AGPL-3.0).
-  credit: 'With code from Octopussy by The Peacock Project, AGPL-3.0 (github.com/thepeacockproject/Octopussy). Not affiliated with or endorsed by them.',
+  credit: 'With code from Octopussy by The Peacock Project (github.com/thepeacockproject/Octopussy) and from xXLinNix\'s version of it (github.com/xXLinNix/Octopussy-v1.3.x), both AGPL-3.0. Not affiliated with or endorsed by them.',
   report: '007',
-  version: '0.4.1',
-  app: '0.4.2',  // the app's own version, when only the app changed since the server's
+  version: '0.5.0',
   colors: {accent: '#c9a24c', hi: '#f3d27c', deep: '#6b4e17', tint: '#f3dfa6', onAccent: '#14100a',
     wash: ['#f0cd72', '#a87a25'], ink: '#08080a', panel: '#141418', raised: '#1c1c21', lifted: '#26262c',
     line: '#36363e', muted: '#9d9a92', soft: '#ded7c7', snow: '#f7f3ea'},
